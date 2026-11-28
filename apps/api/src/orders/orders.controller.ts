@@ -1,0 +1,95 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Patch,
+  UseGuards,
+  ParseUUIDPipe,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+
+import { CreateOrderDto } from './dto/create-order.dto.js';
+import { OrdersService } from './orders.service.js';
+
+import { UserRole } from '../generated/prisma/enums.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
+
+import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
+
+@ApiTags('Orders')
+@ApiBearerAuth()
+@Controller('orders')
+@UseGuards(JwtAuthGuard)
+export class OrdersController {
+  constructor(private readonly ordersService: OrdersService) {}
+
+  @Post()
+  @ApiOperation({ summary: 'Create an order from the authenticated user cart' })
+  createOrder(@CurrentUser('id') userId: string, @Body() dto: CreateOrderDto) {
+    return this.ordersService.createOrder(userId, dto);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Get authenticated user order history' })
+  getUserOrders(@CurrentUser('id') userId: string) {
+    return this.ordersService.getUserOrders(userId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get order details by ID' })
+  getOrderById(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.ordersService.getOrderById(userId, orderId);
+  }
+
+  @Patch(':id/status')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Update order status (admin only)' })
+  updateOrderStatus(
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @CurrentUser('id') actorId: string,
+    @Body() dto: UpdateOrderStatusDto,
+  ) {
+    return this.ordersService.updateOrderStatus(orderId, actorId, dto);
+  }
+
+  @Post(':id/cancel')
+  @ApiOperation({ summary: 'Cancel an eligible customer order' })
+  cancelOrder(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.ordersService.cancelOrder(userId, orderId);
+  }
+
+  @Post(':id/return-request')
+  @ApiOperation({ summary: 'Request a return for a delivered order' })
+  requestReturn(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Body() dto: CreateReturnRequestDto,
+  ) {
+    return this.ordersService.requestReturn(userId, orderId, dto);
+  }
+
+  @Post(':id/complete-return')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Complete an inspected return (admin only)' })
+  completeReturn(
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.ordersService.completeReturn(orderId, actorId);
+  }
+}

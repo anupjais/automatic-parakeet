@@ -15,6 +15,9 @@ import { CartModule } from './cart/cart.module.js';
 
 import { WishlistModule } from './wishlist/wishlist.module.js';
 import { AddressModule } from './address/address.module.js';
+import { InventoryModule } from './inventory/inventory.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -22,7 +25,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AppConfigModule,
     DatabaseModule,
     HealthModule,
-
     ObserveModule.forRoot({
       appKey: process.env.OBSERVE_APP_KEY!,
       appSecret: process.env.OBSERVE_APP_SECRET!,
@@ -35,6 +37,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CartModule,
     WishlistModule,
     AddressModule,
+    InventoryModule,
+    OrdersModule,
   ],
   controllers: [AppController],
   providers: [AppService],
