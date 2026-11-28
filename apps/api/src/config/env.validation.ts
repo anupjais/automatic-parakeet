@@ -7,12 +7,14 @@ export const envValidationSchema = Joi.object({
 
   RESEND_API_KEY: Joi.when('NODE_ENV', {
     is: 'test',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
     then: Joi.string().trim().allow('').optional(),
     otherwise: Joi.string().trim().required(),
   }),
 
   EMAIL_FROM: Joi.when('NODE_ENV', {
     is: 'test',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
     then: Joi.string().trim().allow('').optional(),
     otherwise: Joi.string().trim().required(),
   }),
@@ -42,12 +44,14 @@ export const envValidationSchema = Joi.object({
     .falsy('false')
     .when('NODE_ENV', {
       is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
       then: Joi.boolean().valid(true).default(true),
       otherwise: Joi.boolean().default(false),
     }),
 
   FRONTEND_ORIGIN: Joi.when('NODE_ENV', {
     is: 'production',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
     then: Joi.string()
       .uri({ scheme: ['https'] })
       .required(),

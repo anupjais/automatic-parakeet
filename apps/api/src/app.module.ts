@@ -14,7 +14,7 @@ import { ProductsModule } from './products/products.module.js';
 import { CartModule } from './cart/cart.module.js';
 
 import { WishlistModule } from './wishlist/wishlist.module.js';
-
+import { AddressModule } from './address/address.module.js';
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -34,6 +34,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ProductsModule,
     CartModule,
     WishlistModule,
+    AddressModule,
   ],
   controllers: [AppController],
   providers: [AppService],
