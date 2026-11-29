@@ -20,6 +20,7 @@ import { CreateOrderDto } from './dto/create-order.dto.js';
 
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
+import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
 
 @Injectable()
 export class OrdersService {
@@ -215,35 +216,54 @@ export class OrdersService {
     });
   }
 
-  async getUserOrders(userId: string) {
-    return this.prisma.order.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        orderNumber: true,
-        status: true,
-        fulfillmentStatus: true,
-        subtotal: true,
-        discount: true,
-        shippingFee: true,
-        total: true,
-        currency: true,
-        createdAt: true,
-        updatedAt: true,
-        items: {
-          select: {
-            id: true,
-            productName: true,
-            variantName: true,
-            sku: true,
-            quantity: true,
-            unitPrice: true,
-            lineTotal: true,
+  async getUserOrders(userId: string, page: number, limit: number) {
+    const skip = (page - 1) * limit;
+
+    const [orders, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          fulfillmentStatus: true,
+          subtotal: true,
+          discount: true,
+          shippingFee: true,
+          total: true,
+          currency: true,
+          createdAt: true,
+          updatedAt: true,
+          items: {
+            select: {
+              id: true,
+              productName: true,
+              variantName: true,
+              sku: true,
+              quantity: true,
+              unitPrice: true,
+              lineTotal: true,
+            },
           },
         },
+      }),
+      this.prisma.order.count({
+        where: { userId },
+      }),
+    ]);
+
+    return {
+      data: orders,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
       },
-    });
+    };
   }
 
   async getOrderById(userId: string, orderId: string) {
@@ -330,6 +350,21 @@ export class OrdersService {
         dto.status === OrderStatus.SHIPPED ||
         dto.fulfillmentStatus === FulfillmentStatus.SHIPPED;
 
+      const isDelivering =
+        dto.status === OrderStatus.DELIVERED ||
+        dto.fulfillmentStatus === FulfillmentStatus.DELIVERED;
+
+      if (isDelivering) {
+        if (
+          dto.status !== OrderStatus.DELIVERED ||
+          dto.fulfillmentStatus !== FulfillmentStatus.DELIVERED
+        ) {
+          throw new BadRequestException(
+            'Both order and fulfillment statuses must be DELIVERED together',
+          );
+        }
+      }
+
       if (isShipping) {
         if (
           dto.status !== OrderStatus.SHIPPED ||
@@ -372,6 +407,14 @@ export class OrdersService {
           ...(dto.status && { status: dto.status }),
           ...(dto.fulfillmentStatus && {
             fulfillmentStatus: dto.fulfillmentStatus,
+          }),
+
+          ...(isShipping && {
+            shippedAt: order.shippedAt ?? new Date(),
+          }),
+
+          ...(isDelivering && {
+            deliveredAt: order.deliveredAt ?? new Date(),
           }),
         },
       });
@@ -589,6 +632,54 @@ export class OrdersService {
           fromStatus: FulfillmentStatus.RETURN_REQUESTED,
           toStatus: FulfillmentStatus.RETURNED,
           note: 'Return inspected and completed by admin',
+        },
+      });
+
+      return updatedOrder;
+    });
+  }
+
+  async updateShipment(orderId: string, dto: UpdateShipmentDto) {
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent updates to the same order.
+      await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended(${orderId}, 2)
+      )
+    `;
+
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+
+      if (
+        order.status !== OrderStatus.SHIPPED ||
+        order.fulfillmentStatus !== FulfillmentStatus.SHIPPED
+      ) {
+        throw new BadRequestException(
+          'Shipment details can only be updated for shipped orders',
+        );
+      }
+
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: {
+          ...(dto.trackingNumber !== undefined && {
+            trackingNumber: dto.trackingNumber,
+          }),
+          ...(dto.carrier !== undefined && {
+            carrier: dto.carrier,
+          }),
+          ...(dto.trackingUrl !== undefined && {
+            trackingUrl: dto.trackingUrl,
+          }),
+          ...(dto.estimatedDeliveryAt !== undefined && {
+            estimatedDeliveryAt: new Date(dto.estimatedDeliveryAt),
+          }),
         },
       });
 

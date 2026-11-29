@@ -44,8 +44,11 @@ describe('OrdersService', () => {
 
   const prismaMock = {
     $transaction: vi.fn(),
+    order: {
+      findMany: vi.fn(),
+      count: vi.fn(),
+    },
   };
-
   const inventoryServiceMock = {
     releaseReservedStock: vi.fn(),
     deductReservedStock: vi.fn(),
@@ -55,9 +58,13 @@ describe('OrdersService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    prismaMock.$transaction.mockImplementation(async (callback) =>
-      callback(txMock),
-    );
+    prismaMock.$transaction.mockImplementation(async (operation) => {
+      if (typeof operation === 'function') {
+        return operation(txMock);
+      }
+
+      return Promise.all(operation);
+    });
 
     service = new OrdersService(
       prismaMock as unknown as PrismaService,
@@ -67,6 +74,122 @@ describe('OrdersService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  // Order history pagination
+
+  describe('getUserOrders', () => {
+    const mockOrders = [
+      {
+        id: 'order-1',
+        orderNumber: 'ORD-001',
+        status: OrderStatus.PENDING,
+        fulfillmentStatus: FulfillmentStatus.PROCESSING,
+        subtotal: 2000,
+        discount: 0,
+        shippingFee: 100,
+        total: 2100,
+        currency: 'INR',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        items: [],
+      },
+    ];
+
+    it('should return the first page with default pagination values', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(25);
+
+      const result = await service.getUserOrders(userId, 1, 10);
+
+      expect(result.data).toEqual(mockOrders);
+
+      expect(result.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 25,
+        totalPages: 3,
+      });
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId },
+          skip: 0,
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+        }),
+      );
+    });
+
+    it('should calculate skip correctly for subsequent pages', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(25);
+
+      const result = await service.getUserOrders(userId, 2, 10);
+
+      expect(result.pagination).toEqual({
+        page: 2,
+        limit: 10,
+        total: 25,
+        totalPages: 3,
+      });
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 10,
+          take: 10,
+        }),
+      );
+    });
+
+    it('should support custom page and limit values', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(50);
+
+      const result = await service.getUserOrders(userId, 3, 5);
+
+      expect(result.pagination).toEqual({
+        page: 3,
+        limit: 5,
+        total: 50,
+        totalPages: 10,
+      });
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 10,
+          take: 5,
+        }),
+      );
+    });
+
+    it('should return empty results when the user has no orders', async () => {
+      prismaMock.order.findMany.mockResolvedValue([]);
+      prismaMock.order.count.mockResolvedValue(0);
+
+      const result = await service.getUserOrders(userId, 1, 10);
+
+      expect(result).toEqual({
+        data: [],
+        pagination: {
+          page: 1,
+          limit: 10,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+    });
+
+    it('should execute order retrieval and count within a transaction', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(1);
+
+      await service.getUserOrders(userId, 1, 10);
+
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+      expect(prismaMock.order.findMany).toHaveBeenCalledTimes(1);
+      expect(prismaMock.order.count).toHaveBeenCalledTimes(1);
+    });
   });
 
   // Cancel order
@@ -189,7 +312,14 @@ describe('OrdersService', () => {
       2,
     );
 
-    expect(txMock.order.update).toHaveBeenCalled();
+    expect(txMock.order.update).toHaveBeenCalledWith({
+      where: { id: orderId },
+      data: expect.objectContaining({
+        status: OrderStatus.SHIPPED,
+        fulfillmentStatus: FulfillmentStatus.SHIPPED,
+        shippedAt: expect.any(Date),
+      }),
+    });
   });
 
   it('should reject repeated shipment and prevent duplicate stock deduction', async () => {
@@ -212,7 +342,61 @@ describe('OrdersService', () => {
 
     expect(txMock.order.update).not.toHaveBeenCalled();
   });
-  // });
+
+  it('should set deliveredAt when an order is delivered', async () => {
+    const shippedAt = new Date('2026-11-28T10:00:00.000Z');
+
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+      shippedAt,
+      deliveredAt: null,
+    });
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+      shippedAt,
+      deliveredAt: new Date(),
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+
+    await service.updateOrderStatus(orderId, userId, {
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+    });
+
+    expect(txMock.order.update).toHaveBeenCalledWith({
+      where: { id: orderId },
+      data: expect.objectContaining({
+        status: OrderStatus.DELIVERED,
+        fulfillmentStatus: FulfillmentStatus.DELIVERED,
+        deliveredAt: expect.any(Date),
+      }),
+    });
+
+    expect(txMock.orderStatusHistory.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('should reject delivery when both statuses are not DELIVERED', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+    });
+
+    await expect(
+      service.updateOrderStatus(orderId, userId, {
+        status: OrderStatus.DELIVERED,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(txMock.order.update).not.toHaveBeenCalled();
+    expect(txMock.orderStatusHistory.create).not.toHaveBeenCalled();
+  });
 
   // Return request
 

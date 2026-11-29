@@ -349,6 +349,13 @@ model Order {
   items             OrderItem[]
   payments          Payment[]
   fulfillmentStatus FulfillmentStatus    @default(UNFULFILLED) @map("fulfillment_status")
+    // Shipment tracking
+  trackingNumber      String?   @map("tracking_number") @db.VarChar(100)
+  carrier             String?   @db.VarChar(100)
+  trackingUrl         String?   @map("tracking_url") @db.Text
+  estimatedDeliveryAt DateTime? @map("estimated_delivery_at") @db.Timestamptz(3)
+  shippedAt           DateTime? @map("shipped_at") @db.Timestamptz(3)
+  deliveredAt         DateTime? @map("delivered_at") @db.Timestamptz(3)
   statusHistory     OrderStatusHistory[]
   coupon            Coupon?              @relation(fields: [couponId], references: [id])
   couponId          String?              @map("coupon_id") @db.Uuid

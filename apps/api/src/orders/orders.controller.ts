@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Patch,
+  Query,
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
@@ -22,6 +23,8 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 
 import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
+import { GetUserOrdersQueryDto } from './dto/get-user-orders-query.dto.js';
+import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -38,8 +41,11 @@ export class OrdersController {
 
   @Get()
   @ApiOperation({ summary: 'Get authenticated user order history' })
-  getUserOrders(@CurrentUser('id') userId: string) {
-    return this.ordersService.getUserOrders(userId);
+  getUserOrders(
+    @CurrentUser('id') userId: string,
+    @Query() query: GetUserOrdersQueryDto,
+  ) {
+    return this.ordersService.getUserOrders(userId, query.page, query.limit);
   }
 
   @Get(':id')
@@ -91,5 +97,16 @@ export class OrdersController {
     @CurrentUser('id') actorId: string,
   ) {
     return this.ordersService.completeReturn(orderId, actorId);
+  }
+
+  @Patch(':id/shipment')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Update shipment tracking (admin only)' })
+  updateShipment(
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Body() dto: UpdateShipmentDto,
+  ) {
+    return this.ordersService.updateShipment(orderId, dto);
   }
 }
