@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 
@@ -22,11 +23,14 @@ import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
 import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
 
+import { EmailService } from '../email/email.service.js';
+
 @Injectable()
 export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly inventoryService: InventoryService,
+    private readonly emailService: EmailService,
   ) {}
 
   // Generate a human-readable unique order number
@@ -79,9 +83,11 @@ export class OrdersService {
     }
   }
 
+  private readonly logger = new Logger(OrdersService.name);
   // Create customer order
+
   async createOrder(userId: string, dto: CreateOrderDto) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Validate shipping address ownership
       const address = await tx.address.findFirst({
         where: {
@@ -212,8 +218,31 @@ export class OrdersService {
         },
       });
 
-      return order;
+      // Retrieve customer email
+      const customer = await tx.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+
+      return {
+        order,
+        customerEmail: customer?.email,
+      };
     });
+
+    // Send confirmation email after transaction commits
+    if (result.customerEmail) {
+      try {
+        await this.emailService.sendOrderConfirmationEmail(
+          result.customerEmail,
+          result.order,
+        );
+      } catch (error) {
+        this.logger.error('Order confirmation notification failed', error);
+      }
+    }
+
+    return result.order;
   }
 
   async getUserOrders(userId: string, page: number, limit: number) {
@@ -292,7 +321,7 @@ export class OrdersService {
     actorId: string,
     dto: UpdateOrderStatusDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Serialize concurrent updates to the same order.
       await tx.$queryRaw`
       SELECT pg_advisory_xact_lock(
@@ -450,8 +479,40 @@ export class OrdersService {
         });
       }
 
-      return updatedOrder;
+      // Retrieve customer email only when shipping.
+      let customerEmail: string | null = null;
+
+      if (isShipping) {
+        const customer = await tx.user.findUnique({
+          where: { id: order.userId },
+          select: { email: true },
+        });
+
+        customerEmail = customer?.email ?? null;
+      }
+
+      return {
+        updatedOrder,
+        customerEmail,
+      };
     });
+
+    // Send shipment notification after transaction commits.
+    if (
+      result.customerEmail &&
+      result.updatedOrder.status === OrderStatus.SHIPPED
+    ) {
+      try {
+        await this.emailService.sendShipmentNotificationEmail(
+          result.customerEmail,
+          result.updatedOrder,
+        );
+      } catch (error) {
+        this.logger.error('Shipment notification failed', error);
+      }
+    }
+
+    return result.updatedOrder;
   }
 
   async cancelOrder(userId: string, orderId: string) {
@@ -640,7 +701,7 @@ export class OrdersService {
   }
 
   async updateShipment(orderId: string, dto: UpdateShipmentDto) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Serialize concurrent updates to the same order.
       await tx.$queryRaw`
       SELECT pg_advisory_xact_lock(
@@ -683,7 +744,28 @@ export class OrdersService {
         },
       });
 
-      return updatedOrder;
+      const customer = await tx.user.findUnique({
+        where: { id: order.userId },
+        select: { email: true },
+      });
+
+      return {
+        updatedOrder,
+        customerEmail: customer?.email ?? null,
+      };
     });
+
+    if (result.customerEmail) {
+      try {
+        await this.emailService.sendShipmentNotificationEmail(
+          result.customerEmail,
+          result.updatedOrder,
+        );
+      } catch (error) {
+        this.logger.error('Tracking notification failed', error);
+      }
+    }
+
+    return result.updatedOrder;
   }
 }
