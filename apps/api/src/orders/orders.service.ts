@@ -215,35 +215,54 @@ export class OrdersService {
     });
   }
 
-  async getUserOrders(userId: string) {
-    return this.prisma.order.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        orderNumber: true,
-        status: true,
-        fulfillmentStatus: true,
-        subtotal: true,
-        discount: true,
-        shippingFee: true,
-        total: true,
-        currency: true,
-        createdAt: true,
-        updatedAt: true,
-        items: {
-          select: {
-            id: true,
-            productName: true,
-            variantName: true,
-            sku: true,
-            quantity: true,
-            unitPrice: true,
-            lineTotal: true,
+  async getUserOrders(userId: string, page: number, limit: number) {
+    const skip = (page - 1) * limit;
+
+    const [orders, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          fulfillmentStatus: true,
+          subtotal: true,
+          discount: true,
+          shippingFee: true,
+          total: true,
+          currency: true,
+          createdAt: true,
+          updatedAt: true,
+          items: {
+            select: {
+              id: true,
+              productName: true,
+              variantName: true,
+              sku: true,
+              quantity: true,
+              unitPrice: true,
+              lineTotal: true,
+            },
           },
         },
+      }),
+      this.prisma.order.count({
+        where: { userId },
+      }),
+    ]);
+
+    return {
+      data: orders,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
       },
-    });
+    };
   }
 
   async getOrderById(userId: string, orderId: string) {
