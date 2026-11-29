@@ -18,6 +18,8 @@ import { AddressModule } from './address/address.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 
+import { CustomersModule } from './customers/customers.module.js';
+
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -39,6 +41,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AddressModule,
     InventoryModule,
     OrdersModule,
+    CustomersModule,
   ],
   controllers: [AppController],
   providers: [AppService],
