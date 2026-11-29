@@ -1,3 +1,4 @@
+import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { OrdersService } from './orders.service.js';
@@ -7,6 +8,12 @@ import { PrismaService } from '../database/prisma.service.js';
 import { OrderStatus } from '../generated/prisma/enums.js';
 
 import { FulfillmentStatus } from '../generated/prisma/enums.js';
+import { EmailService } from '../email/email.service.js';
+
+import { ProductStatus } from '../generated/prisma/enums.js';
+import { CreateOrderDto } from './dto/create-order.dto.js';
+
+import { Prisma } from '../generated/prisma/client.js';
 
 describe('OrdersService', () => {
   let service: OrdersService;
@@ -33,12 +40,25 @@ describe('OrdersService', () => {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
+      create: vi.fn(),
     },
     orderStatusHistory: {
       create: vi.fn(),
     },
     orderItem: {
       findMany: vi.fn(),
+    },
+    address: {
+      findFirst: vi.fn(),
+    },
+    cart: {
+      findUnique: vi.fn(),
+    },
+    cartItem: {
+      deleteMany: vi.fn(),
+    },
+    user: {
+      findUnique: vi.fn(),
     },
   };
 
@@ -50,9 +70,15 @@ describe('OrdersService', () => {
     },
   };
   const inventoryServiceMock = {
+    reserveStock: vi.fn(),
     releaseReservedStock: vi.fn(),
     deductReservedStock: vi.fn(),
     restoreStock: vi.fn(),
+  };
+
+  const emailServiceMock = {
+    sendOrderConfirmationEmail: vi.fn().mockResolvedValue(undefined),
+    sendShipmentNotificationEmail: vi.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(() => {
@@ -69,11 +95,172 @@ describe('OrdersService', () => {
     service = new OrdersService(
       prismaMock as unknown as PrismaService,
       inventoryServiceMock as unknown as InventoryService,
+      emailServiceMock as unknown as EmailService,
     );
   });
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('createOrder', () => {
+    it('should create an order and send confirmation email after transaction commits', async () => {
+      const address = {
+        id: 'address-123',
+        userId,
+        fullName: 'Test Customer',
+        phone: '9876543210',
+        addressLine1: 'Street 1',
+        addressLine2: null,
+        city: 'Pune',
+        state: 'Maharashtra',
+        postalCode: '411001',
+        country: 'India',
+      };
+
+      const cart = {
+        id: 'cart-123',
+        items: [
+          {
+            variantId,
+            quantity: 2,
+            variant: {
+              isActive: true,
+              price: new Prisma.Decimal(1000),
+              name: 'Medium',
+              sku: 'SKU-001',
+              product: {
+                name: 'Test Product',
+                status: ProductStatus.ACTIVE,
+                deletedAt: null,
+                category: { isActive: true },
+              },
+            },
+          },
+        ],
+      };
+
+      const createdOrder = {
+        ...order,
+        orderNumber: 'ORD-20261130-ABC12345',
+        total: { toString: () => '2000' },
+        currency: 'INR',
+        items: [],
+      };
+
+      txMock.address.findFirst.mockResolvedValue(address);
+      txMock.cart.findUnique.mockResolvedValue(cart);
+      txMock.order.create.mockResolvedValue(createdOrder);
+      txMock.orderStatusHistory.create.mockResolvedValue({});
+      txMock.cartItem.deleteMany.mockResolvedValue({ count: 1 });
+      txMock.user.findUnique.mockResolvedValue({
+        email: 'customer@example.com',
+      });
+      inventoryServiceMock.reserveStock.mockResolvedValue(undefined);
+
+      const result = await service.createOrder(userId, {
+        addressId: address.id,
+      } as CreateOrderDto);
+
+      expect(result).toEqual(createdOrder);
+
+      expect(emailServiceMock.sendOrderConfirmationEmail).toHaveBeenCalledWith(
+        'customer@example.com',
+        createdOrder,
+      );
+    });
+
+    it('should not send confirmation email when order creation fails', async () => {
+      txMock.address.findFirst.mockResolvedValue({
+        id: 'address-123',
+        userId,
+      });
+
+      txMock.cart.findUnique.mockResolvedValue({
+        id: 'cart-123',
+        items: [],
+      });
+
+      await expect(
+        service.createOrder(userId, {
+          addressId: 'address-123',
+        } as CreateOrderDto),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(
+        emailServiceMock.sendOrderConfirmationEmail,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('should create the order even when confirmation email delivery fails', async () => {
+      const address = {
+        id: 'address-123',
+        userId,
+        fullName: 'Test Customer',
+        phone: '9876543210',
+        addressLine1: 'Street 1',
+        addressLine2: null,
+        city: 'Pune',
+        state: 'Maharashtra',
+        postalCode: '411001',
+        country: 'India',
+      };
+
+      const cart = {
+        id: 'cart-123',
+        items: [
+          {
+            variantId,
+            quantity: 2,
+            variant: {
+              isActive: true,
+              price: new Prisma.Decimal(1000),
+              name: 'Medium',
+              sku: 'SKU-001',
+              product: {
+                name: 'Test Product',
+                status: ProductStatus.ACTIVE,
+                deletedAt: null,
+                category: { isActive: true },
+              },
+            },
+          },
+        ],
+      };
+
+      const createdOrder = {
+        ...order,
+        orderNumber: 'ORD-20261130-ABC12345',
+        total: new Prisma.Decimal(2000),
+        currency: 'INR',
+        items: [],
+      };
+
+      txMock.address.findFirst.mockResolvedValue(address);
+      txMock.cart.findUnique.mockResolvedValue(cart);
+      txMock.order.create.mockResolvedValue(createdOrder);
+      txMock.orderStatusHistory.create.mockResolvedValue({});
+      txMock.cartItem.deleteMany.mockResolvedValue({ count: 1 });
+      txMock.user.findUnique.mockResolvedValue({
+        email: 'customer@example.com',
+      });
+      inventoryServiceMock.reserveStock.mockResolvedValue(undefined);
+
+      emailServiceMock.sendOrderConfirmationEmail.mockRejectedValueOnce(
+        new Error('Resend delivery failed'),
+      );
+
+      const result = await service.createOrder(userId, {
+        addressId: address.id,
+      } as CreateOrderDto);
+
+      expect(result).toEqual(createdOrder);
+
+      expect(emailServiceMock.sendOrderConfirmationEmail).toHaveBeenCalledWith(
+        'customer@example.com',
+        createdOrder,
+      );
+    });
   });
 
   // Order history pagination
@@ -450,6 +637,102 @@ describe('OrdersService', () => {
     ).rejects.toThrow(NotFoundException);
 
     expect(txMock.order.update).not.toHaveBeenCalled();
+  });
+
+  describe('updateShipment', () => {
+    const shippedOrder = {
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+    };
+
+    const shipmentDto = {
+      trackingNumber: 'TRACK123456',
+      carrier: 'BlueDart',
+      trackingUrl: 'https://tracking.example.com/TRACK123456',
+      estimatedDeliveryAt: '2026-12-05T10:00:00.000Z',
+    } as UpdateShipmentDto;
+
+    it('should update shipment details and send tracking notification', async () => {
+      const updatedOrder = {
+        ...shippedOrder,
+        trackingNumber: shipmentDto.trackingNumber,
+        carrier: shipmentDto.carrier,
+        trackingUrl: shipmentDto.trackingUrl,
+        estimatedDeliveryAt: new Date(shipmentDto.estimatedDeliveryAt!),
+      };
+
+      txMock.order.findUnique.mockResolvedValue(shippedOrder);
+      txMock.order.update.mockResolvedValue(updatedOrder);
+      txMock.user.findUnique.mockResolvedValue({
+        email: 'customer@example.com',
+      });
+
+      const result = await service.updateShipment(orderId, shipmentDto);
+
+      expect(result).toEqual(updatedOrder);
+
+      expect(txMock.order.update).toHaveBeenCalledWith({
+        where: { id: orderId },
+        data: expect.objectContaining({
+          trackingNumber: shipmentDto.trackingNumber,
+          carrier: shipmentDto.carrier,
+          trackingUrl: shipmentDto.trackingUrl,
+          estimatedDeliveryAt: expect.any(Date),
+        }),
+      });
+
+      expect(
+        emailServiceMock.sendShipmentNotificationEmail,
+      ).toHaveBeenCalledWith('customer@example.com', updatedOrder);
+    });
+
+    it('should reject shipment updates for a non-existent order', async () => {
+      txMock.order.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateShipment(orderId, shipmentDto),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+      expect(
+        emailServiceMock.sendShipmentNotificationEmail,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('should reject shipment updates for an order that is not shipped', async () => {
+      txMock.order.findUnique.mockResolvedValue(order);
+
+      await expect(
+        service.updateShipment(orderId, shipmentDto),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+      expect(
+        emailServiceMock.sendShipmentNotificationEmail,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('should update shipment details even when notification delivery fails', async () => {
+      const updatedOrder = {
+        ...shippedOrder,
+        trackingNumber: shipmentDto.trackingNumber,
+      };
+
+      txMock.order.findUnique.mockResolvedValue(shippedOrder);
+      txMock.order.update.mockResolvedValue(updatedOrder);
+      txMock.user.findUnique.mockResolvedValue({
+        email: 'customer@example.com',
+      });
+
+      emailServiceMock.sendShipmentNotificationEmail.mockRejectedValueOnce(
+        new Error('Resend delivery failed'),
+      );
+
+      const result = await service.updateShipment(orderId, shipmentDto);
+
+      expect(result).toEqual(updatedOrder);
+    });
   });
 
   // Return completion

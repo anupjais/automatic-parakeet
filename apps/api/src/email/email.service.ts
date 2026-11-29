@@ -27,6 +27,20 @@ export class EmailService {
       : new Resend(this.configService.getOrThrow<string>('RESEND_API_KEY'));
   }
 
+  private escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (character) => {
+      const entities: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      };
+
+      return entities[character];
+    });
+  }
+
   async sendVerificationEmail(email: string, token: string): Promise<void> {
     if (this.isTestEnvironment) {
       this.logger.debug(
@@ -76,6 +90,147 @@ export class EmailService {
       throw new InternalServerErrorException(
         'Unable to send verification email',
       );
+    }
+  }
+
+  async sendOrderConfirmationEmail(
+    email: string,
+    order: {
+      orderNumber: string;
+      total: { toString(): string };
+      currency: string;
+      items: {
+        productName: string;
+        variantName: string;
+        quantity: number;
+        lineTotal: { toString(): string };
+      }[];
+    },
+  ): Promise<void> {
+    if (this.isTestEnvironment) {
+      this.logger.debug(
+        `Order confirmation email skipped in test environment for ${email}`,
+      );
+      return;
+    }
+
+    try {
+      const { error } = await this.resend!.emails.send({
+        from: this.emailFrom,
+        to: email,
+        subject: `Order confirmation - ${order.orderNumber}`,
+        html: `
+        <div>
+          <h2>Thank you for your order!</h2>
+          <p>
+            Your order
+            <strong>${this.escapeHtml(order.orderNumber)}</strong>
+            has been placed successfully.
+          </p>
+          <h3>Order Summary</h3>
+          <ul>
+            ${order.items
+              .map(
+                (item) => `
+                  <li>
+                    ${this.escapeHtml(item.productName)} -
+                    ${this.escapeHtml(item.variantName)}
+                    (Qty: ${item.quantity})
+                    - ${this.escapeHtml(order.currency)}
+                    ${this.escapeHtml(item.lineTotal.toString())}
+                  </li>
+                `,
+              )
+              .join('')}
+          </ul>
+          <p>
+            <strong>
+              Total: ${this.escapeHtml(order.currency)}
+              ${this.escapeHtml(order.total.toString())}
+            </strong>
+          </p>
+        </div>
+      `,
+      });
+
+      if (error) {
+        this.logger.error(
+          `Failed to send order confirmation email: ${error.message}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error('Order confirmation email delivery failed', error);
+    }
+  }
+
+  async sendShipmentNotificationEmail(
+    email: string,
+    order: {
+      orderNumber: string;
+      trackingNumber: string | null;
+      carrier: string | null;
+      trackingUrl: string | null;
+      estimatedDeliveryAt: Date | null;
+    },
+  ): Promise<void> {
+    if (this.isTestEnvironment) {
+      return;
+    }
+
+    const trackingNumber = order.trackingNumber
+      ? this.escapeHtml(order.trackingNumber)
+      : null;
+
+    const carrier = order.carrier ? this.escapeHtml(order.carrier) : null;
+
+    const estimatedDelivery = order.estimatedDeliveryAt
+      ? order.estimatedDeliveryAt.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        })
+      : null;
+
+    const trackingLink = order.trackingUrl
+      ? `<a href="${this.escapeHtml(order.trackingUrl)}">Track your shipment</a>`
+      : null;
+
+    const details = [
+      carrier ? `<p><strong>Carrier:</strong> ${carrier}</p>` : '',
+      trackingNumber
+        ? `<p><strong>Tracking number:</strong> ${trackingNumber}</p>`
+        : '',
+      estimatedDelivery
+        ? `<p><strong>Estimated delivery:</strong> ${estimatedDelivery}</p>`
+        : '',
+      trackingLink ? `<p>${trackingLink}</p>` : '',
+    ]
+      .filter(Boolean)
+      .join('');
+
+    try {
+      const { error } = await this.resend!.emails.send({
+        from: this.emailFrom,
+        to: email,
+        subject: `Your order ${this.escapeHtml(order.orderNumber)} has been shipped`,
+        html: `
+        <h2>Your order is on its way!</h2>
+        <p>Good news! Your order
+          <strong>${this.escapeHtml(order.orderNumber)}</strong>
+          has been shipped.
+        </p>
+        ${details}
+        <p>Thank you for shopping with us!</p>
+      `,
+      });
+
+      if (error) {
+        this.logger.error(
+          `Failed to send shipment notification: ${error.message}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error('Shipment notification email failed', error);
     }
   }
 }
