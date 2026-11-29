@@ -1,99 +1,136 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CustomersController } from './customers.controller.js';
 import { CustomersService } from './customers.service.js';
+import { PrismaService } from '../database/prisma.service.js';
 
-import { UserRole } from '../generated/prisma/enums.js';
-import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface.js';
+describe('CustomersService', () => {
+  let service: CustomersService;
 
-describe('CustomersController', () => {
-  let controller: CustomersController;
-
-  const mockCustomersService = {
-    getProfile: vi.fn(),
-    updateProfile: vi.fn(),
+  const mockPrismaService = {
+    user: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
+    },
   };
 
   beforeEach(async () => {
     vi.clearAllMocks();
 
     const module: TestingModule = await Test.createTestingModule({
-      controllers: [CustomersController],
       providers: [
+        CustomersService,
         {
-          provide: CustomersService,
-          useValue: mockCustomersService,
+          provide: PrismaService,
+          useValue: mockPrismaService,
         },
       ],
     }).compile();
 
-    controller = module.get<CustomersController>(CustomersController);
+    service = module.get<CustomersService>(CustomersService);
   });
 
   it('should be defined', () => {
-    expect(controller).toBeDefined();
+    expect(service).toBeDefined();
   });
 
   describe('getProfile', () => {
     it('should return authenticated customer profile', async () => {
-      const user: AuthenticatedUser = {
+      const profile = {
         id: 'customer-id',
         name: 'Anup Kumar',
         email: 'anup@example.com',
-        role: UserRole.CUSTOMER,
-      };
-
-      const profile = {
-        ...user,
+        role: 'CUSTOMER',
         status: 'ACTIVE',
-        emailVerifiedAt: new Date(),
+        emailVerifiedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
 
-      mockCustomersService.getProfile.mockResolvedValue(profile);
+      mockPrismaService.user.findUnique.mockResolvedValue(profile);
 
-      await expect(controller.getProfile(user)).resolves.toEqual(profile);
+      await expect(service.getProfile('customer-id')).resolves.toEqual(profile);
 
-      expect(mockCustomersService.getProfile).toHaveBeenCalledWith(
-        'customer-id',
+      expect(mockPrismaService.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'customer-id' },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          status: true,
+          emailVerifiedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    });
+
+    it('should throw NotFoundException when customer does not exist', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.getProfile('customer-id')).rejects.toThrow(
+        NotFoundException,
       );
     });
   });
 
   describe('updateProfile', () => {
-    it('should update authenticated customer profile', async () => {
-      const user: AuthenticatedUser = {
-        id: 'customer-id',
-        name: 'Anup Kumar',
-        email: 'anup@example.com',
-        role: UserRole.CUSTOMER,
-      };
-
-      const dto = {
-        name: 'Updated Name',
-      };
-
+    it('should update customer name', async () => {
       const updatedProfile = {
-        ...user,
-        name: dto.name,
+        id: 'customer-id',
+        name: 'Updated Name',
+        email: 'anup@example.com',
+        role: 'CUSTOMER',
         status: 'ACTIVE',
-        emailVerifiedAt: new Date(),
+        emailVerifiedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
 
-      mockCustomersService.updateProfile.mockResolvedValue(updatedProfile);
+      mockPrismaService.user.findUnique.mockResolvedValue({
+        id: 'customer-id',
+      });
+      mockPrismaService.user.update.mockResolvedValue(updatedProfile);
 
-      await expect(controller.updateProfile(user, dto)).resolves.toEqual(
-        updatedProfile,
+      await expect(
+        service.updateProfile('customer-id', { name: 'Updated Name' }),
+      ).resolves.toEqual(updatedProfile);
+
+      expect(mockPrismaService.user.update).toHaveBeenCalledWith({
+        where: { id: 'customer-id' },
+        data: { name: 'Updated Name' },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          status: true,
+          emailVerifiedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    });
+
+    it('should throw NotFoundException when customer does not exist', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateProfile('customer-id', { name: 'Updated Name' }),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(mockPrismaService.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should throw BadRequestException when no profile fields are provided', async () => {
+      await expect(service.updateProfile('customer-id', {})).rejects.toThrow(
+        BadRequestException,
       );
 
-      expect(mockCustomersService.updateProfile).toHaveBeenCalledWith(
-        'customer-id',
-        dto,
-      );
+      expect(mockPrismaService.user.findUnique).not.toHaveBeenCalled();
+      expect(mockPrismaService.user.update).not.toHaveBeenCalled();
     });
   });
 });
