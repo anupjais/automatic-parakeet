@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 
 import { PrismaService } from '../database/prisma.service.js';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto.js';
@@ -32,6 +36,12 @@ export class CustomersService {
 
   // Update authenticated customer profile
   async updateProfile(userId: string, dto: UpdateCustomerProfileDto) {
+    if (dto.name === undefined) {
+      throw new BadRequestException(
+        'At least one profile field must be provided',
+      );
+    }
+
     const existingUser = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true },
