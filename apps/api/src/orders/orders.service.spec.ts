@@ -312,7 +312,14 @@ describe('OrdersService', () => {
       2,
     );
 
-    expect(txMock.order.update).toHaveBeenCalled();
+    expect(txMock.order.update).toHaveBeenCalledWith({
+      where: { id: orderId },
+      data: expect.objectContaining({
+        status: OrderStatus.SHIPPED,
+        fulfillmentStatus: FulfillmentStatus.SHIPPED,
+        shippedAt: expect.any(Date),
+      }),
+    });
   });
 
   it('should reject repeated shipment and prevent duplicate stock deduction', async () => {
@@ -335,7 +342,61 @@ describe('OrdersService', () => {
 
     expect(txMock.order.update).not.toHaveBeenCalled();
   });
-  // });
+
+  it('should set deliveredAt when an order is delivered', async () => {
+    const shippedAt = new Date('2026-11-28T10:00:00.000Z');
+
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+      shippedAt,
+      deliveredAt: null,
+    });
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+      shippedAt,
+      deliveredAt: new Date(),
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+
+    await service.updateOrderStatus(orderId, userId, {
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+    });
+
+    expect(txMock.order.update).toHaveBeenCalledWith({
+      where: { id: orderId },
+      data: expect.objectContaining({
+        status: OrderStatus.DELIVERED,
+        fulfillmentStatus: FulfillmentStatus.DELIVERED,
+        deliveredAt: expect.any(Date),
+      }),
+    });
+
+    expect(txMock.orderStatusHistory.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('should reject delivery when both statuses are not DELIVERED', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+    });
+
+    await expect(
+      service.updateOrderStatus(orderId, userId, {
+        status: OrderStatus.DELIVERED,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(txMock.order.update).not.toHaveBeenCalled();
+    expect(txMock.orderStatusHistory.create).not.toHaveBeenCalled();
+  });
 
   // Return request
 

@@ -1,4 +1,11 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUrl,
+  MaxLength,
+} from 'class-validator';
 
 import {
   OrderStatus,
@@ -18,4 +25,27 @@ export class UpdateOrderStatusDto {
   @IsString()
   @MaxLength(1000)
   note?: string;
+
+  // Shipment tracking information
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  trackingNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  carrier?: string;
+
+  @IsOptional()
+  @IsUrl({
+    protocols: ['http', 'https'],
+    require_protocol: true,
+  })
+  @MaxLength(2048)
+  trackingUrl?: string;
+
+  @IsOptional()
+  @IsDateString()
+  estimatedDeliveryAt?: string;
 }
