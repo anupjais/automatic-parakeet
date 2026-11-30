@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 
 import type { AdminCategoriesResponse, AdminCategory } from "@/types/admin";
 
+import { CreateCategoryForm } from "./create-category-form";
+import { EditCategoryForm } from "../edit-category-form";
+
 type CategoryFilter = "all" | "active" | "inactive";
 
 export function CategoriesContent() {
@@ -20,6 +23,16 @@ export function CategoriesContent() {
     const [totalPages, setTotalPages] = useState(1);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+
+    const [showCreateForm, setShowCreateForm] = useState(false);
+    const [refreshKey, setRefreshKey] = useState(0);
+    const [editingCategory, setEditingCategory] =
+        useState<AdminCategory | null>(null);
+
+    const [deactivatingCategoryId, setDeactivatingCategoryId] = useState<
+        string | null
+    >(null);
+    const [actionError, setActionError] = useState("");
 
     useEffect(() => {
         const timeout = setTimeout(() => {
@@ -94,15 +107,11 @@ export function CategoriesContent() {
         void loadCategories();
 
         return () => controller.abort();
-    }, [page, search, filter, router]);
+    }, [page, search, filter, router, refreshKey]);
 
     const activeCount = categories.filter(
         (category) => category.isActive,
     ).length;
-
-    // const inactiveCount = categories.filter(
-    //     (category) => !category.isActive,
-    // ).length;
 
     const parentCount = categories.filter(
         (category) => category.parentId === null,
@@ -112,6 +121,54 @@ export function CategoriesContent() {
         active: "border-emerald-200 bg-emerald-50 text-emerald-700",
         inactive: "border-slate-200 bg-slate-100 text-slate-600",
     };
+
+    async function handleToggleCategory(category: AdminCategory) {
+        const nextStatus = !category.isActive;
+        const action = nextStatus ? "activate" : "deactivate";
+
+        const confirmed = window.confirm(
+            `Are you sure you want to ${action} "${category.name}"?`,
+        );
+
+        if (!confirmed) return;
+
+        setDeactivatingCategoryId(category.id);
+        setActionError("");
+
+        try {
+            const response = await fetch(
+                `/api/v1/admin/categories/${encodeURIComponent(category.id)}`,
+                {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    body: JSON.stringify({ isActive: nextStatus }),
+                },
+            );
+
+            if (response.status === 401 || response.status === 403) {
+                router.push("/login");
+                return;
+            }
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message || `Unable to ${action} category.`,
+                );
+            }
+
+            setRefreshKey((current) => current + 1);
+        } catch (err) {
+            setActionError(
+                err instanceof Error ? err.message : "Something went wrong.",
+            );
+        } finally {
+            setDeactivatingCategoryId(null);
+        }
+    }
 
     return (
         <div className="mx-auto max-w-[1600px] space-y-6">
@@ -144,6 +201,48 @@ export function CategoriesContent() {
                 </div>
             </section>
 
+            {/* Create Category */}
+            <div className="flex justify-end">
+                <button
+                    type="button"
+                    onClick={() => setShowCreateForm((current) => !current)}
+                    className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+                >
+                    {showCreateForm ? "Close Form" : "+ Create Category"}
+                </button>
+            </div>
+
+            {showCreateForm && (
+                <CreateCategoryForm
+                    categories={categories}
+                    onCancel={() => setShowCreateForm(false)}
+                    onSuccess={() => {
+                        setShowCreateForm(false);
+                        setPage(1);
+                        setRefreshKey((current) => current + 1);
+                    }}
+                />
+            )}
+
+            {editingCategory && (
+                <EditCategoryForm
+                    category={editingCategory}
+                    categories={categories}
+                    onCancel={() => setEditingCategory(null)}
+                    onSuccess={() => {
+                        setEditingCategory(null);
+                        setRefreshKey((current) => current + 1);
+                    }}
+                />
+            )}
+
+            {actionError && (
+                <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    {actionError}
+                </p>
+            )}
+
+            {/* Category Listing */}
             <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
                 <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="relative w-full sm:flex-1">
@@ -238,7 +337,7 @@ export function CategoriesContent() {
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[850px] text-left text-sm">
+                        <table className="w-full min-w-[950px] text-left text-sm">
                             <thead>
                                 <tr className="border-y border-slate-100 bg-slate-50/70 text-xs font-semibold uppercase tracking-wide text-slate-500">
                                     <th className="px-5 py-3.5">Category</th>
@@ -252,6 +351,9 @@ export function CategoriesContent() {
                                     </th>
                                     <th className="px-5 py-3.5 text-center">
                                         Sort order
+                                    </th>
+                                    <th className="px-5 py-3.5 text-center">
+                                        Actions
                                     </th>
                                 </tr>
                             </thead>
@@ -309,6 +411,52 @@ export function CategoriesContent() {
 
                                         <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
                                             {category.sortOrder}
+                                        </td>
+
+                                        {/* Actions */}
+                                        {/* Actions */}
+                                        <td className="px-5 py-4 text-center">
+                                            <div className="flex items-center justify-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setShowCreateForm(
+                                                            false,
+                                                        );
+                                                        setEditingCategory(
+                                                            category,
+                                                        );
+                                                    }}
+                                                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                                                >
+                                                    Edit
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        void handleToggleCategory(
+                                                            category,
+                                                        )
+                                                    }
+                                                    disabled={
+                                                        deactivatingCategoryId ===
+                                                        category.id
+                                                    }
+                                                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                                        category.isActive
+                                                            ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                                            : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                                    }`}
+                                                >
+                                                    {deactivatingCategoryId ===
+                                                    category.id
+                                                        ? "Updating..."
+                                                        : category.isActive
+                                                          ? "Deactivate"
+                                                          : "Activate"}
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
