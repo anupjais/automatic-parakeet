@@ -9,6 +9,7 @@ import { PrismaService } from '../database/prisma.service.js';
 
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
+import { AdminProductQueryDto } from './dto/admin-product-query.dto.js';
 
 @Injectable()
 export class ProductsService {
@@ -183,5 +184,61 @@ export class ProductsService {
         deletedAt: new Date(),
       },
     });
+  }
+
+  // Get product by ADMIN
+  async findAllForAdmin(query: AdminProductQueryDto) {
+    const {
+      page,
+      limit,
+      search,
+      status,
+      categoryId,
+      sortBy = 'createdAt',
+      sortOrder = 'desc',
+    } = query;
+
+    const where = {
+      deletedAt: null,
+      ...(status && { status }),
+      ...(categoryId && { categoryId }),
+      ...(search && {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' as const } },
+          { slug: { contains: search, mode: 'insensitive' as const } },
+        ],
+      }),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.product.findMany({
+        where,
+        include: {
+          category: true,
+          _count: {
+            select: {
+              variants: true,
+              images: true,
+            },
+          },
+        },
+        orderBy: {
+          [sortBy]: sortOrder,
+        },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 }

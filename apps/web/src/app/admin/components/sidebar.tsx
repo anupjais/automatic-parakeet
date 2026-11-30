@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const navigation = [
     { label: "Overview", href: "/admin", icon: "◫" },
@@ -12,6 +15,8 @@ const navigation = [
 ];
 
 export function Sidebar() {
+    const pathname = usePathname();
+
     return (
         <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-300">
             <div className="flex h-20 items-center gap-3 border-b border-slate-800 px-6">
@@ -32,22 +37,31 @@ export function Sidebar() {
                 </p>
 
                 <nav className="space-y-1">
-                    {navigation.map((item, index) => (
-                        <Link
-                            key={item.href}
-                            href={item.href}
-                            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
-                                index === 0
-                                    ? "bg-indigo-500/15 font-medium text-indigo-400"
-                                    : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                            }`}
-                        >
-                            <span className="w-5 text-center text-base">
-                                {item.icon}
-                            </span>
-                            {item.label}
-                        </Link>
-                    ))}
+                    {navigation.map((item) => {
+                        const isActive =
+                            item.href === "/admin"
+                                ? pathname === "/admin"
+                                : pathname === item.href ||
+                                  pathname.startsWith(`${item.href}/`);
+
+                        return (
+                            <Link
+                                key={item.href}
+                                href={item.href}
+                                aria-current={isActive ? "page" : undefined}
+                                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
+                                    isActive
+                                        ? "bg-indigo-500/15 font-medium text-indigo-400"
+                                        : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                                }`}
+                            >
+                                <span className="w-5 text-center text-base">
+                                    {item.icon}
+                                </span>
+                                {item.label}
+                            </Link>
+                        );
+                    })}
                 </nav>
             </div>
 
