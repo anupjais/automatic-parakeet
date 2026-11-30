@@ -374,7 +374,7 @@ export class OrdersService {
         );
       }
 
-      // Both statuses must transition together when shipping.
+      // Detect shipping and delivery transitions.
       const isShipping =
         dto.status === OrderStatus.SHIPPED ||
         dto.fulfillmentStatus === FulfillmentStatus.SHIPPED;
@@ -383,17 +383,12 @@ export class OrdersService {
         dto.status === OrderStatus.DELIVERED ||
         dto.fulfillmentStatus === FulfillmentStatus.DELIVERED;
 
-      if (isDelivering) {
-        if (
-          dto.status !== OrderStatus.DELIVERED ||
-          dto.fulfillmentStatus !== FulfillmentStatus.DELIVERED
-        ) {
-          throw new BadRequestException(
-            'Both order and fulfillment statuses must be DELIVERED together',
-          );
-        }
-      }
+      const isDeliveryTransition =
+        isDelivering &&
+        (order.status !== OrderStatus.DELIVERED ||
+          order.fulfillmentStatus !== FulfillmentStatus.DELIVERED);
 
+      // Both statuses must transition together when shipping.
       if (isShipping) {
         if (
           dto.status !== OrderStatus.SHIPPED ||
@@ -425,6 +420,18 @@ export class OrdersService {
             tx,
             item.variantId,
             item.quantity,
+          );
+        }
+      }
+
+      // Both statuses must transition together when delivering.
+      if (isDelivering) {
+        if (
+          dto.status !== OrderStatus.DELIVERED ||
+          dto.fulfillmentStatus !== FulfillmentStatus.DELIVERED
+        ) {
+          throw new BadRequestException(
+            'Both order and fulfillment statuses must be DELIVERED together',
           );
         }
       }
@@ -479,10 +486,10 @@ export class OrdersService {
         });
       }
 
-      // Retrieve customer email only when shipping.
+      // Retrieve customer email when shipping or delivering.
       let customerEmail: string | null = null;
 
-      if (isShipping) {
+      if (isShipping || isDeliveryTransition) {
         const customer = await tx.user.findUnique({
           where: { id: order.userId },
           select: { email: true },
@@ -494,6 +501,7 @@ export class OrdersService {
       return {
         updatedOrder,
         customerEmail,
+        isDeliveryTransition,
       };
     });
 
@@ -509,6 +517,22 @@ export class OrdersService {
         );
       } catch (error) {
         this.logger.error('Shipment notification failed', error);
+      }
+    }
+
+    // Send delivery notification after transaction commits.
+    if (
+      result.customerEmail &&
+      result.isDeliveryTransition &&
+      result.updatedOrder.status === OrderStatus.DELIVERED
+    ) {
+      try {
+        await this.emailService.sendDeliveryNotificationEmail(
+          result.customerEmail,
+          result.updatedOrder,
+        );
+      } catch (error) {
+        this.logger.error('Delivery notification failed', error);
       }
     }
 

@@ -233,4 +233,60 @@ export class EmailService {
       this.logger.error('Shipment notification email failed', error);
     }
   }
+
+  async sendDeliveryNotificationEmail(
+    email: string,
+    order: {
+      orderNumber: string;
+      deliveredAt: Date | null;
+    },
+  ): Promise<void> {
+    if (this.isTestEnvironment) {
+      this.logger.debug(
+        `Delivery notification skipped in test environment for ${email}`,
+      );
+      return;
+    }
+
+    const deliveredDate = order.deliveredAt
+      ? order.deliveredAt.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        })
+      : null;
+
+    try {
+      const { error } = await this.resend!.emails.send({
+        from: this.emailFrom,
+        to: email,
+        subject: `Your order ${this.escapeHtml(order.orderNumber)} has been delivered`,
+        html: `
+        <div>
+          <h2>Your order has been delivered!</h2>
+          <p>
+            Your order
+            <strong>${this.escapeHtml(order.orderNumber)}</strong>
+            has been successfully delivered.
+          </p>
+          ${
+            deliveredDate
+              ? `<p><strong>Delivered on:</strong> ${this.escapeHtml(deliveredDate)}</p>`
+              : ''
+          }
+          <p>We hope you enjoy your purchase!</p>
+          <p>Thank you for shopping with Premium Store.</p>
+        </div>
+      `,
+      });
+
+      if (error) {
+        this.logger.error(
+          `Failed to send delivery notification: ${error.message}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error('Delivery notification email failed', error);
+    }
+  }
 }

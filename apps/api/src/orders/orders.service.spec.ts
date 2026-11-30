@@ -79,6 +79,7 @@ describe('OrdersService', () => {
   const emailServiceMock = {
     sendOrderConfirmationEmail: vi.fn().mockResolvedValue(undefined),
     sendShipmentNotificationEmail: vi.fn().mockResolvedValue(undefined),
+    sendDeliveryNotificationEmail: vi.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(() => {
@@ -379,6 +380,70 @@ describe('OrdersService', () => {
     });
   });
 
+  it('should keep the order delivered when delivery notification fails', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+      deliveredAt: null,
+    });
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+      deliveredAt: new Date(),
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+    txMock.user.findUnique.mockResolvedValue({
+      email: 'customer@example.com',
+    });
+
+    emailServiceMock.sendDeliveryNotificationEmail.mockRejectedValueOnce(
+      new Error('Resend delivery failed'),
+    );
+
+    const result = await service.updateOrderStatus(orderId, userId, {
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+    });
+
+    expect(result.status).toBe(OrderStatus.DELIVERED);
+    expect(
+      emailServiceMock.sendDeliveryNotificationEmail,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not send delivery notification when customer email is unavailable', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+      deliveredAt: null,
+    });
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+      deliveredAt: new Date(),
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+    txMock.user.findUnique.mockResolvedValue(null);
+
+    const result = await service.updateOrderStatus(orderId, userId, {
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+    });
+
+    expect(result.status).toBe(OrderStatus.DELIVERED);
+    expect(
+      emailServiceMock.sendDeliveryNotificationEmail,
+    ).not.toHaveBeenCalled();
+  });
+
   // Cancel order
 
   it('should cancel an eligible order and release reserved stock', async () => {
@@ -530,8 +595,9 @@ describe('OrdersService', () => {
     expect(txMock.order.update).not.toHaveBeenCalled();
   });
 
-  it('should set deliveredAt when an order is delivered', async () => {
+  it('should set deliveredAt and send delivery notification after transaction commits', async () => {
     const shippedAt = new Date('2026-11-28T10:00:00.000Z');
+    const deliveredAt = new Date('2026-11-30T10:00:00.000Z');
 
     txMock.order.findUnique.mockResolvedValue({
       ...order,
@@ -546,10 +612,13 @@ describe('OrdersService', () => {
       status: OrderStatus.DELIVERED,
       fulfillmentStatus: FulfillmentStatus.DELIVERED,
       shippedAt,
-      deliveredAt: new Date(),
+      deliveredAt,
     });
 
     txMock.orderStatusHistory.create.mockResolvedValue({});
+    txMock.user.findUnique.mockResolvedValue({
+      email: 'customer@example.com',
+    });
 
     await service.updateOrderStatus(orderId, userId, {
       status: OrderStatus.DELIVERED,
@@ -566,6 +635,22 @@ describe('OrdersService', () => {
     });
 
     expect(txMock.orderStatusHistory.create).toHaveBeenCalledTimes(2);
+
+    expect(txMock.user.findUnique).toHaveBeenCalledWith({
+      where: { id: userId },
+      select: { email: true },
+    });
+
+    expect(emailServiceMock.sendDeliveryNotificationEmail).toHaveBeenCalledWith(
+      'customer@example.com',
+      expect.objectContaining({
+        status: OrderStatus.DELIVERED,
+      }),
+    );
+
+    expect(
+      emailServiceMock.sendShipmentNotificationEmail,
+    ).not.toHaveBeenCalled();
   });
 
   it('should reject delivery when both statuses are not DELIVERED', async () => {
