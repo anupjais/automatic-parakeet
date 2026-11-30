@@ -11,9 +11,21 @@ import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto.js';
 
+import { InventoryService } from '../inventory/inventory.service.js';
+
+import { Prisma } from '../generated/prisma/client.js';
+
+import { CreateProductVariantDto } from './dto/create-product-variant.dto.js';
+import { UpdateProductVariantDto } from './dto/update-product-variant.dto.js';
+import { CreateProductImageDto } from './dto/create-product-image.dto.js';
+import { UpdateProductImageDto } from './dto/update-product-image.dto.js';
+
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventoryService: InventoryService,
+  ) {}
 
   async create(dto: CreateProductDto) {
     const existingProduct = await this.prisma.product.findUnique({
@@ -240,5 +252,288 @@ export class ProductsService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  async createVariant(productId: string, dto: CreateProductVariantDto) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        deletedAt: null,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const existingVariant = await this.prisma.productVariant.findUnique({
+      where: {
+        sku: dto.sku,
+      },
+    });
+
+    if (existingVariant) {
+      throw new ConflictException('Variant SKU already exists');
+    }
+
+    if (
+      dto.compareAtPrice !== undefined &&
+      Number(dto.compareAtPrice) <= Number(dto.price)
+    ) {
+      throw new BadRequestException(
+        'Compare-at price must be greater than selling price',
+      );
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        return tx.productVariant.create({
+          data: {
+            productId,
+            sku: dto.sku,
+            name: dto.name,
+            price: dto.price,
+            compareAtPrice: dto.compareAtPrice,
+            attributes: dto.attributes as Prisma.InputJsonValue,
+            ...(dto.inventory && {
+              inventory: {
+                create: {
+                  quantity: dto.inventory.quantity,
+                  lowStockThreshold: dto.inventory.lowStockThreshold ?? 5,
+                },
+              },
+            }),
+          },
+          include: {
+            inventory: true,
+          },
+        });
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Variant SKU already exists');
+      }
+
+      throw error;
+    }
+  }
+
+  async updateVariant(
+    productId: string,
+    variantId: string,
+    dto: UpdateProductVariantDto,
+  ) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const variant = await this.prisma.productVariant.findFirst({
+      where: { id: variantId, productId },
+    });
+
+    if (!variant) {
+      throw new NotFoundException('Product variant not found');
+    }
+
+    if (dto.sku !== undefined && dto.sku !== variant.sku) {
+      const existingVariant = await this.prisma.productVariant.findUnique({
+        where: { sku: dto.sku },
+      });
+
+      if (existingVariant) {
+        throw new ConflictException('Variant SKU already exists');
+      }
+    }
+
+    const price = dto.price ?? variant.price.toString();
+    const compareAtPrice =
+      dto.compareAtPrice !== undefined
+        ? dto.compareAtPrice
+        : variant.compareAtPrice?.toString();
+
+    if (
+      compareAtPrice !== undefined &&
+      compareAtPrice !== null &&
+      Number(compareAtPrice) <= Number(price)
+    ) {
+      throw new BadRequestException(
+        'Compare-at price must be greater than selling price',
+      );
+    }
+
+    return this.prisma.productVariant.update({
+      where: { id: variantId },
+      data: {
+        ...(dto.sku !== undefined && { sku: dto.sku }),
+        ...(dto.name !== undefined && { name: dto.name }),
+        ...(dto.price !== undefined && { price: dto.price }),
+        ...(dto.compareAtPrice !== undefined && {
+          compareAtPrice: dto.compareAtPrice,
+        }),
+        ...(dto.attributes !== undefined && {
+          attributes: dto.attributes as Prisma.InputJsonValue,
+        }),
+      },
+      include: { inventory: true },
+    });
+  }
+
+  async updateVariantStatus(
+    productId: string,
+    variantId: string,
+    isActive: boolean,
+  ) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const variant = await this.prisma.productVariant.findFirst({
+      where: { id: variantId, productId },
+      select: { id: true },
+    });
+
+    if (!variant) {
+      throw new NotFoundException('Product variant not found');
+    }
+
+    return this.prisma.productVariant.update({
+      where: { id: variantId },
+      data: { isActive },
+      include: { inventory: true },
+    });
+  }
+
+  async createImage(productId: string, dto: CreateProductImageDto) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.isPrimary) {
+        await tx.productImage.updateMany({
+          where: { productId, isPrimary: true },
+          data: { isPrimary: false },
+        });
+      }
+
+      return tx.productImage.create({
+        data: {
+          productId,
+          imageUrl: dto.imageUrl,
+          altText: dto.altText,
+          sortOrder: dto.sortOrder ?? 0,
+          isPrimary: dto.isPrimary ?? false,
+        },
+      });
+    });
+  }
+
+  async updateImage(
+    productId: string,
+    imageId: string,
+    dto: UpdateProductImageDto,
+  ) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const image = await this.prisma.productImage.findFirst({
+      where: { id: imageId, productId },
+      select: { id: true },
+    });
+
+    if (!image) {
+      throw new NotFoundException('Product image not found');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.isPrimary === true) {
+        await tx.productImage.updateMany({
+          where: {
+            productId,
+            isPrimary: true,
+            id: { not: imageId },
+          },
+          data: { isPrimary: false },
+        });
+      }
+
+      return tx.productImage.update({
+        where: { id: imageId },
+        data: {
+          ...(dto.imageUrl !== undefined && { imageUrl: dto.imageUrl }),
+          ...(dto.altText !== undefined && { altText: dto.altText }),
+          ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
+          ...(dto.isPrimary !== undefined && { isPrimary: dto.isPrimary }),
+        },
+      });
+    });
+  }
+
+  async removeImage(productId: string, imageId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const image = await this.prisma.productImage.findFirst({
+      where: { id: imageId, productId },
+      select: { id: true },
+    });
+
+    if (!image) {
+      throw new NotFoundException('Product image not found');
+    }
+
+    await this.prisma.productImage.delete({
+      where: { id: imageId },
+    });
+
+    return { message: 'Product image deleted successfully' };
+  }
+
+  async restoreProduct(productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        deletedAt: { not: null },
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Deleted product not found');
+    }
+
+    return this.prisma.product.update({
+      where: { id: productId },
+      data: { deletedAt: null },
+    });
   }
 }
