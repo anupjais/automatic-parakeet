@@ -8,13 +8,14 @@ import type {
 } from "@/types/admin";
 
 import { useRouter } from "next/navigation";
+import { CreateProductForm } from "./create-product-form";
+import { EditProductForm } from "./edit-product-form";
 
 export function ProductsContent() {
     const [products, setProducts] = useState<AdminProduct[]>([]);
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
     const [searchInput, setSearchInput] = useState("");
-
     const [status, setStatus] = useState<ProductStatus | "">("");
     const [totalPages, setTotalPages] = useState(1);
     const [total, setTotal] = useState(0);
@@ -22,6 +23,12 @@ export function ProductsContent() {
     const [error, setError] = useState("");
 
     const router = useRouter();
+
+    const [showCreateForm, setShowCreateForm] = useState(false);
+    const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(
+        null,
+    );
+    const [refreshKey, setRefreshKey] = useState(0);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -82,7 +89,7 @@ export function ProductsContent() {
         void loadProducts();
 
         return () => controller.abort();
-    }, [page, search, status, router]);
+    }, [page, search, status, router, refreshKey]);
 
     useEffect(() => {
         const timeout = setTimeout(() => {
@@ -98,10 +105,18 @@ export function ProductsContent() {
         setPage(1);
     }
 
+    function refreshProducts() {
+        setEditingProduct(null);
+        setShowCreateForm(false);
+        setPage(1);
+        setRefreshKey((current) => current + 1);
+    }
+
     const visibleVariants = products.reduce(
         (sum, product) => sum + product._count.variants,
         0,
     );
+
     const visibleImages = products.reduce(
         (sum, product) => sum + product._count.images,
         0,
@@ -130,6 +145,7 @@ export function ProductsContent() {
 
     return (
         <div className="mx-auto max-w-[1600px] space-y-6">
+            {/* Summary Cards */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
                     <div className="flex items-center justify-between">
@@ -231,6 +247,38 @@ export function ProductsContent() {
                 </div>
             </section>
 
+            {/* Create Product */}
+            <div className="flex justify-end">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setEditingProduct(null);
+                        setShowCreateForm((current) => !current);
+                    }}
+                    className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+                >
+                    {showCreateForm ? "Close Form" : "+ Create Product"}
+                </button>
+            </div>
+
+            {showCreateForm && (
+                <CreateProductForm
+                    onCancel={() => setShowCreateForm(false)}
+                    onSuccess={refreshProducts}
+                />
+            )}
+
+            {/* Edit Product */}
+            {editingProduct && (
+                <EditProductForm
+                    key={editingProduct.id}
+                    product={editingProduct}
+                    onCancel={() => setEditingProduct(null)}
+                    onSuccess={refreshProducts}
+                />
+            )}
+
+            {/* Product Listing */}
             <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
                 <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="relative w-full sm:flex-1">
@@ -384,7 +432,7 @@ export function ProductsContent() {
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[750px] text-left text-sm">
+                        <table className="w-full min-w-[850px] text-left text-sm">
                             <thead>
                                 <tr className="border-y border-slate-100 bg-slate-50/70 text-xs font-semibold uppercase tracking-wide text-slate-500">
                                     <th className="px-5 py-3.5">Product</th>
@@ -395,6 +443,9 @@ export function ProductsContent() {
                                     </th>
                                     <th className="px-5 py-3.5 text-center">
                                         Images
+                                    </th>
+                                    <th className="px-5 py-3.5 text-right">
+                                        Actions
                                     </th>
                                 </tr>
                             </thead>
@@ -421,11 +472,13 @@ export function ProductsContent() {
                                                 </div>
                                             </div>
                                         </td>
+
                                         <td className="px-5 py-4">
                                             <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600">
                                                 {product.category.name}
                                             </span>
                                         </td>
+
                                         <td className="px-5 py-4">
                                             <span
                                                 className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold ${statusStyles[product.status].className}`}
@@ -439,11 +492,26 @@ export function ProductsContent() {
                                                 }
                                             </span>
                                         </td>
+
                                         <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
                                             {product._count.variants}
                                         </td>
+
                                         <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
                                             {product._count.images}
+                                        </td>
+
+                                        <td className="px-5 py-4 text-right">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowCreateForm(false);
+                                                    setEditingProduct(product);
+                                                }}
+                                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100"
+                                            >
+                                                Edit
+                                            </button>
                                         </td>
                                     </tr>
                                 ))}
@@ -452,6 +520,7 @@ export function ProductsContent() {
                     </div>
                 )}
 
+                {/* Pagination */}
                 <div className="flex items-center justify-between border-t border-slate-100 px-5 py-4">
                     <p className="hidden text-xs text-slate-400 sm:block">
                         Showing {products.length} on this page
