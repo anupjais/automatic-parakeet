@@ -254,6 +254,34 @@ export class ProductsService {
     };
   }
 
+  async findAllVariants(productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    return this.prisma.productVariant.findMany({
+      where: {
+        productId,
+      },
+      include: {
+        inventory: true,
+      },
+      orderBy: {
+        createdAt: 'asc',
+      },
+    });
+  }
+
   async createVariant(productId: string, dto: CreateProductVariantDto) {
     const product = await this.prisma.product.findFirst({
       where: {

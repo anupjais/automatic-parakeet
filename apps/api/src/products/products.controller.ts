@@ -82,6 +82,15 @@ export class ProductsController {
     return this.productsService.update(id, dto);
   }
 
+  @Get(':id/variants')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Get all variants for a product (Admin only)' })
+  findAllVariants(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.findAllVariants(id);
+  }
+
   @Post(':id/variants')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
