@@ -121,25 +121,59 @@ describe('Admin RBAC (e2e)', () => {
   });
 
   it('should allow ADMIN access to the admin dashboard', async () => {
-  const response = await request(app.getHttpServer())
-    .get('/api/v1/admin/dashboard')
-    .set('Authorization', `Bearer ${adminAccessToken}`)
-    .expect(200);
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/admin/dashboard')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .expect(200);
 
-  expect(response.body.overview).toBeDefined();
-  expect(response.body.overview.totalOrders).toEqual(
-    expect.any(Number),
-  );
-  expect(response.body.overview.totalCustomers).toEqual(
-    expect.any(Number),
-  );
-  expect(response.body.overview.totalProducts).toEqual(
-    expect.any(Number),
-  );
+    expect(response.body.overview).toBeDefined();
+    expect(response.body.overview.totalOrders).toEqual(expect.any(Number));
+    expect(response.body.overview.totalCustomers).toEqual(expect.any(Number));
+    expect(response.body.overview.totalProducts).toEqual(expect.any(Number));
 
-  expect(response.body.orders).toBeDefined();
-  expect(response.body.inventory).toBeDefined();
-  expect(response.body.recentOrders).toBeInstanceOf(Array);
-  expect(response.body.generatedAt).toBeDefined();
-});
+    expect(response.body.orders).toBeDefined();
+    expect(response.body.inventory).toBeDefined();
+    expect(response.body.recentOrders).toBeInstanceOf(Array);
+    expect(response.body.generatedAt).toBeDefined();
+  });
+
+  it('should reject unauthenticated access to admin products', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/products/admin')
+      .expect(401);
+  });
+
+  it('should reject CUSTOMER access to admin products', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/products/admin')
+      .set('Authorization', `Bearer ${customerAccessToken}`)
+      .expect(403);
+  });
+
+  it('should allow ADMIN access to admin products', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/products/admin')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .expect(200);
+  });
+
+  it('should reject unauthenticated access to admin categories', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/categories/admin')
+      .expect(401);
+  });
+
+  it('should reject CUSTOMER access to admin categories', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/categories/admin')
+      .set('Authorization', `Bearer ${customerAccessToken}`)
+      .expect(403);
+  });
+
+  it('should allow ADMIN access to admin categories', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/categories/admin')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .expect(200);
+  });
 });

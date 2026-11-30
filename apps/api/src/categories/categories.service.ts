@@ -9,6 +9,7 @@ import { PrismaService } from '../database/prisma.service.js';
 
 import { CreateCategoryDto } from './dto/create-category.dto.js';
 import { UpdateCategoryDto } from './dto/update-category.dto.js';
+import { AdminCategoryQueryDto } from './dto/admin-category-query.dto.js';
 
 @Injectable()
 export class CategoriesService {
@@ -134,7 +135,7 @@ export class CategoriesService {
       where: { id },
     });
 
-    if (!category || !category.isActive) {
+    if (!category) {
       throw new NotFoundException('Category not found');
     }
 
@@ -166,6 +167,7 @@ export class CategoriesService {
         slug: dto.slug,
         description: dto.description,
         parentId: dto.parentId,
+        isActive: dto.isActive,
         sortOrder: dto.sortOrder,
       },
     });
@@ -244,5 +246,56 @@ export class CategoriesService {
 
       currentParentId = parent?.parentId ?? null;
     }
+  }
+
+  // Get all categories for admin with pagination and filters
+  async findAllForAdmin(query: AdminCategoryQueryDto) {
+    const {
+      page,
+      limit,
+      search,
+      isActive,
+      sortBy = 'sortOrder',
+      sortOrder = 'asc',
+    } = query;
+
+    const where = {
+      ...(isActive !== undefined && { isActive }),
+      ...(search && {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' as const } },
+          { slug: { contains: search, mode: 'insensitive' as const } },
+        ],
+      }),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.category.findMany({
+        where,
+        include: {
+          parent: true,
+          _count: {
+            select: {
+              products: true,
+              children: true,
+            },
+          },
+        },
+        orderBy: { [sortBy]: sortOrder },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.category.count({ where }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 }

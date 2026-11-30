@@ -1,12 +1,57 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+
+const pageDetails: Record<string, { title: string; subtitle: string }> = {
+    "/admin": {
+        title: "Dashboard Overview",
+        subtitle: "Welcome back! Here's what's happening with your store.",
+    },
+    "/admin/orders": {
+        title: "Order Management",
+        subtitle: "Manage customer orders and fulfillment.",
+    },
+    "/admin/products": {
+        title: "Product Management",
+        subtitle: "Manage your product catalogue, status and categories.",
+    },
+    "/admin/categories": {
+        title: "Category Management",
+        subtitle: "Organize and manage your product categories.",
+    },
+    "/admin/inventory": {
+        title: "Inventory Management",
+        subtitle: "Monitor stock levels and inventory records.",
+    },
+    "/admin/customers": {
+        title: "Customer Management",
+        subtitle: "View and manage your store customers.",
+    },
+    "/admin/coupons": {
+        title: "Coupon Management",
+        subtitle: "Manage promotional offers and discount codes.",
+    },
+    "/admin/reviews": {
+        title: "Review Management",
+        subtitle: "Moderate and manage customer reviews.",
+    },
+};
 
 export function Header() {
     const router = useRouter();
+    const pathname = usePathname();
+
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+
+    const currentPage = pageDetails[pathname] ??
+        Object.entries(pageDetails).find(
+            ([path]) => path !== "/admin" && pathname.startsWith(`${path}/`),
+        )?.[1] ?? {
+            title: "Admin Workspace",
+            subtitle: "Manage your store operations.",
+        };
 
     async function handleLogout() {
         setLoading(true);
@@ -35,12 +80,9 @@ export function Header() {
         <header className="flex min-h-20 items-center justify-between border-b border-slate-200 bg-white px-5 sm:px-8">
             <div>
                 <h1 className="text-lg font-semibold text-slate-900">
-                    Dashboard Overview
+                    {currentPage.title}
                 </h1>
-                <p className="text-sm text-slate-500">
-                    Welcome back! Here&apos;s what&apos;s happening with your
-                    store.
-                </p>
+                <p className="text-sm text-slate-500">{currentPage.subtitle}</p>
             </div>
 
             <div className="flex items-center gap-4">
