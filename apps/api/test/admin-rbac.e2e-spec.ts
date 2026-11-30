@@ -121,12 +121,25 @@ describe('Admin RBAC (e2e)', () => {
   });
 
   it('should allow ADMIN access to the admin dashboard', async () => {
-    const response = await request(app.getHttpServer())
-      .get('/api/v1/admin/dashboard')
-      .set('Authorization', `Bearer ${adminAccessToken}`)
-      .expect(200);
+  const response = await request(app.getHttpServer())
+    .get('/api/v1/admin/dashboard')
+    .set('Authorization', `Bearer ${adminAccessToken}`)
+    .expect(200);
 
-    expect(response.body.accessLevel).toBe('ADMIN');
-    expect(response.body.message).toBe('Admin dashboard accessed successfully');
-  });
+  expect(response.body.overview).toBeDefined();
+  expect(response.body.overview.totalOrders).toEqual(
+    expect.any(Number),
+  );
+  expect(response.body.overview.totalCustomers).toEqual(
+    expect.any(Number),
+  );
+  expect(response.body.overview.totalProducts).toEqual(
+    expect.any(Number),
+  );
+
+  expect(response.body.orders).toBeDefined();
+  expect(response.body.inventory).toBeDefined();
+  expect(response.body.recentOrders).toBeInstanceOf(Array);
+  expect(response.body.generatedAt).toBeDefined();
+});
 });
