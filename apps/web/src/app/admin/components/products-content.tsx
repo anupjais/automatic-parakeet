@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Fragment } from "react";
 import type {
     AdminProduct,
     AdminProductsResponse,
@@ -10,6 +10,8 @@ import type {
 import { useRouter } from "next/navigation";
 import { CreateProductForm } from "./create-product-form";
 import { EditProductForm } from "./edit-product-form";
+
+import { ProductVariantsManager } from "./product-variants-manager";
 
 export function ProductsContent() {
     const [products, setProducts] = useState<AdminProduct[]>([]);
@@ -29,6 +31,9 @@ export function ProductsContent() {
         null,
     );
     const [refreshKey, setRefreshKey] = useState(0);
+    const [expandedProductId, setExpandedProductId] = useState<string | null>(
+        null,
+    );
 
     useEffect(() => {
         const controller = new AbortController();
@@ -449,71 +454,113 @@ export function ProductsContent() {
                                     </th>
                                 </tr>
                             </thead>
+
                             <tbody>
                                 {products.map((product) => (
-                                    <tr
-                                        key={product.id}
-                                        className="border-b border-slate-100 transition-colors last:border-0 hover:bg-indigo-50/30"
-                                    >
-                                        <td className="px-5 py-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 to-slate-100 text-sm font-bold text-slate-500">
-                                                    {product.name
-                                                        .slice(0, 2)
-                                                        .toUpperCase()}
+                                    <Fragment key={product.id}>
+                                        <tr className="border-b border-slate-100 transition-colors last:border-0 hover:bg-indigo-50/30">
+                                            <td className="px-5 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 to-slate-100 text-sm font-bold text-slate-500">
+                                                        {product.name
+                                                            .slice(0, 2)
+                                                            .toUpperCase()}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="max-w-xs truncate font-semibold text-slate-900">
+                                                            {product.name}
+                                                        </p>
+                                                        <p className="mt-1 max-w-xs truncate text-xs text-slate-500">
+                                                            /{product.slug}
+                                                        </p>
+                                                    </div>
                                                 </div>
-                                                <div className="min-w-0">
-                                                    <p className="max-w-xs truncate font-semibold text-slate-900">
-                                                        {product.name}
-                                                    </p>
-                                                    <p className="mt-1 max-w-xs truncate text-xs text-slate-500">
-                                                        /{product.slug}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </td>
+                                            </td>
 
-                                        <td className="px-5 py-4">
-                                            <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600">
-                                                {product.category.name}
-                                            </span>
-                                        </td>
+                                            <td className="px-5 py-4">
+                                                <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600">
+                                                    {product.category.name}
+                                                </span>
+                                            </td>
 
-                                        <td className="px-5 py-4">
-                                            <span
-                                                className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold ${statusStyles[product.status].className}`}
-                                            >
+                                            <td className="px-5 py-4">
                                                 <span
-                                                    className={`size-1.5 rounded-full ${statusStyles[product.status].dot}`}
-                                                />
-                                                {
-                                                    statusStyles[product.status]
-                                                        .label
-                                                }
-                                            </span>
-                                        </td>
+                                                    className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold ${statusStyles[product.status].className}`}
+                                                >
+                                                    <span
+                                                        className={`size-1.5 rounded-full ${statusStyles[product.status].dot}`}
+                                                    />
+                                                    {
+                                                        statusStyles[
+                                                            product.status
+                                                        ].label
+                                                    }
+                                                </span>
+                                            </td>
 
-                                        <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
-                                            {product._count.variants}
-                                        </td>
+                                            <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
+                                                {product._count.variants}
+                                            </td>
 
-                                        <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
-                                            {product._count.images}
-                                        </td>
+                                            <td className="px-5 py-4 text-center font-semibold tabular-nums text-slate-700">
+                                                {product._count.images}
+                                            </td>
 
-                                        <td className="px-5 py-4 text-right">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setShowCreateForm(false);
-                                                    setEditingProduct(product);
-                                                }}
-                                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100"
-                                            >
-                                                Edit
-                                            </button>
-                                        </td>
-                                    </tr>
+                                            <td className="px-5 py-4 text-right">
+                                                <div className="flex justify-end gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setShowCreateForm(
+                                                                false,
+                                                            );
+                                                            setEditingProduct(
+                                                                product,
+                                                            );
+                                                        }}
+                                                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100"
+                                                    >
+                                                        Edit
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setExpandedProductId(
+                                                                (current) =>
+                                                                    current ===
+                                                                    product.id
+                                                                        ? null
+                                                                        : product.id,
+                                                            )
+                                                        }
+                                                        className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700 transition hover:bg-violet-100"
+                                                    >
+                                                        {expandedProductId ===
+                                                        product.id
+                                                            ? "Hide Variants"
+                                                            : "Manage Variants"}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+
+                                        {expandedProductId === product.id && (
+                                            <tr className="border-b border-slate-200 bg-slate-50/50">
+                                                <td
+                                                    colSpan={6}
+                                                    className="p-4 sm:p-5"
+                                                >
+                                                    <ProductVariantsManager
+                                                        productId={product.id}
+                                                        onVariantsChanged={
+                                                            refreshProducts
+                                                        }
+                                                    />
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </Fragment>
                                 ))}
                             </tbody>
                         </table>

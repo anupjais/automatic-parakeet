@@ -29,14 +29,25 @@ interface RouteContext {
     params: Promise<{ id: string }>;
 }
 
-async function updateProduct(accessToken: string, id: string, body: unknown) {
-    return fetch(`${getApiBaseUrl()}/api/v1/products/${id}`, {
-        method: "PATCH",
+type ApiMethod = "GET" | "POST";
+
+async function requestVariants(
+    accessToken: string,
+    id: string,
+    method: ApiMethod,
+    body?: unknown,
+) {
+    return fetch(`${getApiBaseUrl()}/api/v1/products/${id}/variants`, {
+        method,
         headers: {
             Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
+            ...(body !== undefined && {
+                "Content-Type": "application/json",
+            }),
         },
-        body: JSON.stringify(body),
+        ...(body !== undefined && {
+            body: JSON.stringify(body),
+        }),
         cache: "no-store",
     });
 }
@@ -55,10 +66,14 @@ function clearSession(response: NextResponse) {
     return response;
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteContext) {
+async function handleVariantsRequest(
+    request: NextRequest,
+    { params }: RouteContext,
+    method: ApiMethod,
+) {
     try {
         const { id } = await params;
-        const body = await request.json();
+        const body = method === "POST" ? await request.json() : undefined;
 
         const cookieStore = await cookies();
 
@@ -75,16 +90,21 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
             );
         }
 
-        let productResponse: Response | undefined;
+        let variantsResponse: Response | undefined;
 
         if (accessToken) {
-            productResponse = await updateProduct(accessToken, id, body);
+            variantsResponse = await requestVariants(
+                accessToken,
+                id,
+                method,
+                body,
+            );
         }
 
         let rotatedCookie: ReturnType<typeof extractRefreshCookie> | null =
             null;
 
-        if (!productResponse || productResponse.status === 401) {
+        if (!variantsResponse || variantsResponse.status === 401) {
             if (!refreshToken) {
                 return clearSession(
                     NextResponse.json(
@@ -109,7 +129,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
             );
 
             const refreshed: AuthResponse = await refreshResponse.json();
-
             const auth = refreshed.data;
 
             if (!refreshResponse.ok) {
@@ -156,20 +175,25 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
             accessToken = auth.accessToken;
 
-            productResponse = await updateProduct(accessToken, id, body);
+            variantsResponse = await requestVariants(
+                accessToken,
+                id,
+                method,
+                body,
+            );
         }
 
-        if (!productResponse) {
+        if (!variantsResponse) {
             return NextResponse.json(
-                { message: "Unable to update product" },
+                { message: "Unable to process variants request" },
                 { status: 502 },
             );
         }
 
-        const result = await productResponse.json();
+        const result = await variantsResponse.json();
 
         const response = NextResponse.json(result.data ?? result, {
-            status: productResponse.status,
+            status: variantsResponse.status,
         });
 
         if (rotatedCookie && accessToken) {
@@ -186,7 +210,10 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
             );
         }
 
-        if (productResponse.status === 401 || productResponse.status === 403) {
+        if (
+            variantsResponse.status === 401 ||
+            variantsResponse.status === 403
+        ) {
             if (rotatedCookie) {
                 await fetch(`${getApiBaseUrl()}/api/v1/auth/logout`, {
                     method: "POST",
@@ -204,8 +231,16 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         return response;
     } catch {
         return NextResponse.json(
-            { message: "Unable to update product" },
+            { message: "Unable to process variants request" },
             { status: 502 },
         );
     }
+}
+
+export async function GET(request: NextRequest, context: RouteContext) {
+    return handleVariantsRequest(request, context, "GET");
+}
+
+export async function POST(request: NextRequest, context: RouteContext) {
+    return handleVariantsRequest(request, context, "POST");
 }

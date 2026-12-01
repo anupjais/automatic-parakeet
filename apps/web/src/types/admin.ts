@@ -72,6 +72,50 @@ export interface AdminProduct {
     };
 }
 
+export interface AdminInventory {
+    id: string;
+    variantId: string;
+    quantity: number;
+    reservedQuantity: number;
+    lowStockThreshold: number;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface AdminProductVariant {
+    id: string;
+    productId: string;
+    sku: string;
+    name: string;
+    price: string;
+    compareAtPrice: string | null;
+    attributes: Record<string, unknown>;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+    inventory: AdminInventory | null;
+}
+
+export interface CreateProductVariantPayload {
+    sku: string;
+    name: string;
+    price: string;
+    compareAtPrice?: string;
+    attributes?: Record<string, unknown>;
+    inventory?: {
+        quantity: number;
+        lowStockThreshold?: number;
+    };
+}
+
+export type UpdateProductVariantPayload = Partial<
+    Omit<CreateProductVariantPayload, "inventory">
+>;
+
+export interface UpdateProductVariantStatusPayload {
+    isActive: boolean;
+}
+
 export interface AdminCategory {
     id: string;
     name: string;
