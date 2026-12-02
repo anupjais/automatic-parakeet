@@ -24,6 +24,9 @@ export function ProductsContent() {
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [actionProductId, setActionProductId] = useState<string | null>(null);
+    const [actionError, setActionError] = useState("");
+    const [actionSuccess, setActionSuccess] = useState("");
 
     const router = useRouter();
 
@@ -119,6 +122,60 @@ export function ProductsContent() {
         setShowCreateForm(false);
         setPage(1);
         setRefreshKey((current) => current + 1);
+    }
+
+    async function handleProductAction(
+        product: AdminProduct,
+        action: "archive" | "restore",
+    ) {
+        const confirmed = window.confirm(
+            action === "archive"
+                ? `Are you sure you want to archive "${product.name}"?`
+                : `Restore "${product.name}" as a draft?`,
+        );
+
+        if (!confirmed) return;
+
+        setActionProductId(product.id);
+        setActionError("");
+        setActionSuccess("");
+
+        try {
+            const response = await fetch(
+                `/api/v1/admin/products/${product.id}/${action === "archive" ? "archive" : "restore-archive"}`,
+                {
+                    method: "PATCH",
+                    credentials: "same-origin",
+                },
+            );
+
+            const result = await response.json();
+
+            if (response.status === 401 || response.status === 403) {
+                router.push("/login");
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message ?? `Unable to ${action} product.`,
+                );
+            }
+
+            setActionSuccess(
+                action === "archive"
+                    ? "Product archived successfully."
+                    : "Product restored as draft successfully.",
+            );
+
+            refreshProducts();
+        } catch (err) {
+            setActionError(
+                err instanceof Error ? err.message : "Something went wrong.",
+            );
+        } finally {
+            setActionProductId(null);
+        }
     }
 
     const visibleVariants = products.reduce(
@@ -285,6 +342,25 @@ export function ProductsContent() {
                     onCancel={() => setEditingProduct(null)}
                     onSuccess={refreshProducts}
                 />
+            )}
+
+            {/* Action Feedback */}
+            {actionError && (
+                <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
+                >
+                    {actionError}
+                </div>
+            )}
+
+            {actionSuccess && (
+                <div
+                    role="status"
+                    className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700"
+                >
+                    {actionSuccess}
+                </div>
             )}
 
             {/* Product Listing */}
@@ -563,6 +639,48 @@ export function ProductsContent() {
                                                             ? "Hide Images"
                                                             : "Manage Images"}
                                                     </button>
+                                                    {product.status ===
+                                                    "ARCHIVED" ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled={
+                                                                actionProductId ===
+                                                                product.id
+                                                            }
+                                                            onClick={() =>
+                                                                handleProductAction(
+                                                                    product,
+                                                                    "restore",
+                                                                )
+                                                            }
+                                                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        >
+                                                            {actionProductId ===
+                                                            product.id
+                                                                ? "Processing..."
+                                                                : "Restore"}
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            disabled={
+                                                                actionProductId ===
+                                                                product.id
+                                                            }
+                                                            onClick={() =>
+                                                                handleProductAction(
+                                                                    product,
+                                                                    "archive",
+                                                                )
+                                                            }
+                                                            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        >
+                                                            {actionProductId ===
+                                                            product.id
+                                                                ? "Processing..."
+                                                                : "Archive"}
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
