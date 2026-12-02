@@ -3,29 +3,33 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto.js';
 
-import { InventoryService } from '../inventory/inventory.service.js';
-
-import { Prisma } from '../generated/prisma/client.js';
-
 import { CreateProductVariantDto } from './dto/create-product-variant.dto.js';
 import { UpdateProductVariantDto } from './dto/update-product-variant.dto.js';
 import { CreateProductImageDto } from './dto/create-product-image.dto.js';
 import { UpdateProductImageDto } from './dto/update-product-image.dto.js';
+import { ReplaceProductImageDto } from './dto/replace-product-image.dto.js';
 
 @Injectable()
 export class ProductsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly inventoryService: InventoryService,
+    private readonly uploadsService: UploadsService,
   ) {}
+
+  private readonly logger = new Logger(ProductsService.name);
 
   async create(dto: CreateProductDto) {
     const existingProduct = await this.prisma.product.findUnique({
@@ -227,6 +231,9 @@ export class ProductsService {
         where,
         include: {
           category: true,
+          images: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
           _count: {
             select: {
               variants: true,
@@ -444,7 +451,11 @@ export class ProductsService {
     });
   }
 
-  async createImage(productId: string, dto: CreateProductImageDto) {
+  async createImage(
+    productId: string,
+    dto: CreateProductImageDto,
+    publicId?: string,
+  ) {
     const product = await this.prisma.product.findFirst({
       where: { id: productId, deletedAt: null },
       select: { id: true },
@@ -466,12 +477,121 @@ export class ProductsService {
         data: {
           productId,
           imageUrl: dto.imageUrl,
+          publicId,
           altText: dto.altText,
           sortOrder: dto.sortOrder ?? 0,
           isPrimary: dto.isPrimary ?? false,
         },
       });
     });
+  }
+
+  async createUploadedImage(
+    productId: string,
+    file: Express.Multer.File,
+    dto: Omit<CreateProductImageDto, 'imageUrl'>,
+  ) {
+    const uploadedImage = await this.uploadsService.uploadImage(file);
+
+    try {
+      return await this.createImage(
+        productId,
+        {
+          ...dto,
+          imageUrl: uploadedImage.imageUrl,
+        },
+        uploadedImage.publicId,
+      );
+    } catch (error) {
+      try {
+        await this.uploadsService.deleteImage(uploadedImage.publicId);
+      } catch (cleanupError) {
+        this.logger.error(
+          `Failed to clean up uploaded image: ${uploadedImage.publicId}`,
+          cleanupError instanceof Error ? cleanupError.stack : undefined,
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  async replaceUploadedImage(
+    productId: string,
+    imageId: string,
+    file: Express.Multer.File,
+    dto: ReplaceProductImageDto,
+  ) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const existingImage = await this.prisma.productImage.findFirst({
+      where: { id: imageId, productId },
+    });
+
+    if (!existingImage) {
+      throw new NotFoundException('Product image not found');
+    }
+
+    const uploadedImage = await this.uploadsService.uploadImage(file);
+
+    let updatedImage: Awaited<ReturnType<typeof this.updateImage>>;
+
+    try {
+      updatedImage = await this.prisma.$transaction(async (tx) => {
+        if (dto.isPrimary === true) {
+          await tx.productImage.updateMany({
+            where: {
+              productId,
+              isPrimary: true,
+              id: { not: imageId },
+            },
+            data: { isPrimary: false },
+          });
+        }
+
+        return tx.productImage.update({
+          where: { id: imageId },
+          data: {
+            imageUrl: uploadedImage.imageUrl,
+            publicId: uploadedImage.publicId,
+            ...(dto.altText !== undefined && { altText: dto.altText }),
+            ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
+            ...(dto.isPrimary !== undefined && { isPrimary: dto.isPrimary }),
+          },
+        });
+      });
+    } catch (error) {
+      try {
+        await this.uploadsService.deleteImage(uploadedImage.publicId);
+      } catch (cleanupError) {
+        this.logger.error(
+          `Failed to clean up replacement image: ${uploadedImage.publicId}`,
+          cleanupError instanceof Error ? cleanupError.stack : undefined,
+        );
+      }
+
+      throw error;
+    }
+
+    if (existingImage.publicId) {
+      try {
+        await this.uploadsService.deleteImage(existingImage.publicId);
+      } catch (cleanupError) {
+        this.logger.error(
+          `Replacement succeeded, but old Cloudinary image cleanup failed: ${existingImage.publicId}`,
+          cleanupError instanceof Error ? cleanupError.stack : undefined,
+        );
+      }
+    }
+
+    return updatedImage;
   }
 
   async updateImage(
@@ -490,7 +610,6 @@ export class ProductsService {
 
     const image = await this.prisma.productImage.findFirst({
       where: { id: imageId, productId },
-      select: { id: true },
     });
 
     if (!image) {
@@ -533,7 +652,6 @@ export class ProductsService {
 
     const image = await this.prisma.productImage.findFirst({
       where: { id: imageId, productId },
-      select: { id: true },
     });
 
     if (!image) {
@@ -543,6 +661,17 @@ export class ProductsService {
     await this.prisma.productImage.delete({
       where: { id: imageId },
     });
+
+    if (image.publicId) {
+      try {
+        await this.uploadsService.deleteImage(image.publicId);
+      } catch (error) {
+        this.logger.error(
+          `Product image deleted from database, but Cloudinary cleanup failed: ${image.publicId}`,
+          error instanceof Error ? error.stack : undefined,
+        );
+      }
+    }
 
     return { message: 'Product image deleted successfully' };
   }

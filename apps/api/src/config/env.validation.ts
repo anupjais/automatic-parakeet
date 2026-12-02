@@ -19,6 +19,28 @@ export const envValidationSchema = Joi.object({
     otherwise: Joi.string().trim().required(),
   }),
 
+  // Cloudinary Image Storage
+  CLOUDINARY_CLOUD_NAME: Joi.when('NODE_ENV', {
+    is: 'test',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
+    then: Joi.string().trim().allow('').optional(),
+    otherwise: Joi.string().trim().required(),
+  }),
+
+  CLOUDINARY_API_KEY: Joi.when('NODE_ENV', {
+    is: 'test',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
+    then: Joi.string().trim().allow('').optional(),
+    otherwise: Joi.string().trim().required(),
+  }),
+
+  CLOUDINARY_API_SECRET: Joi.when('NODE_ENV', {
+    is: 'test',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
+    then: Joi.string().trim().allow('').optional(),
+    otherwise: Joi.string().trim().required(),
+  }),
+
   PORT: Joi.number().port().default(3000),
 
   DATABASE_URL: Joi.string()

@@ -9,25 +9,33 @@ import {
   Post,
   Query,
   UseGuards,
+  BadRequestException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
 
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
-import { ProductsService } from './products.service.js';
-import { CreateProductDto } from './dto/create-product.dto.js';
-import { UpdateProductDto } from './dto/update-product.dto.js';
-import { AdminProductQueryDto } from './dto/admin-product-query.dto.js';
-import { UpdateProductVariantDto } from './dto/update-product-variant.dto.js';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes } from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
-
 import { UserRole } from '../generated/prisma/enums.js';
+
+import { ProductsService } from './products.service.js';
+
+import { CreateProductDto } from './dto/create-product.dto.js';
+import { UpdateProductDto } from './dto/update-product.dto.js';
+import { AdminProductQueryDto } from './dto/admin-product-query.dto.js';
+import { UpdateProductVariantDto } from './dto/update-product-variant.dto.js';
+import { CreateProductImageUploadDto } from './dto/create-product-image-upload.dto.js';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto.js';
 import { UpdateProductVariantStatusDto } from './dto/update-product-variant-status.dto.js';
 import { CreateProductImageDto } from './dto/create-product-image.dto.js';
 import { UpdateProductImageDto } from './dto/update-product-image.dto.js';
+import { ReplaceProductImageDto } from './dto/replace-product-image.dto.js';
 
 @ApiTags('Products')
 @Controller('products')
@@ -146,6 +154,52 @@ export class ProductsController {
     return this.productsService.createImage(id, dto);
   }
 
+  @Post(':id/images/upload')
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 5 * 1024 * 1024,
+      },
+      fileFilter: (_request, file, callback) => {
+        const allowedMimeTypes = [
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'image/avif',
+          'image/gif',
+          'image/tiff',
+        ];
+
+        if (!allowedMimeTypes.includes(file.mimetype)) {
+          callback(
+            new BadRequestException(
+              'Unsupported image format. Allowed formats: JPEG, PNG, WebP, AVIF, GIF and TIFF.',
+            ),
+            false,
+          );
+          return;
+        }
+
+        callback(null, true);
+      },
+    }),
+  )
+  createUploadedImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: CreateProductImageUploadDto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Image file is required.');
+    }
+
+    return this.productsService.createUploadedImage(id, file, dto);
+  }
+
   @Patch(':id/images/:imageId')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
@@ -155,6 +209,53 @@ export class ProductsController {
     @Body() dto: UpdateProductImageDto,
   ) {
     return this.productsService.updateImage(id, imageId, dto);
+  }
+
+  @Patch(':id/images/:imageId/upload')
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 5 * 1024 * 1024,
+      },
+      fileFilter: (_request, file, callback) => {
+        const allowedMimeTypes = [
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'image/avif',
+          'image/gif',
+          'image/tiff',
+        ];
+
+        if (!allowedMimeTypes.includes(file.mimetype)) {
+          callback(
+            new BadRequestException(
+              'Unsupported image format. Allowed formats: JPEG, PNG, WebP, AVIF, GIF and TIFF.',
+            ),
+            false,
+          );
+          return;
+        }
+
+        callback(null, true);
+      },
+    }),
+  )
+  replaceUploadedImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: ReplaceProductImageDto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Image file is required.');
+    }
+
+    return this.productsService.replaceUploadedImage(id, imageId, file, dto);
   }
 
   @Delete(':id/images/:imageId')
