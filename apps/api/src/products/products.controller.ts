@@ -274,4 +274,22 @@ export class ProductsController {
   restoreProduct(@Param('id', ParseUUIDPipe) id: string) {
     return this.productsService.restoreProduct(id);
   }
+
+  @Patch(':id/archive')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Archive a product (Admin only)' })
+  archiveProduct(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.archiveProduct(id);
+  }
+  
+  @Patch(':id/restore-archive')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Restore an archived product (Admin only)' })
+  restoreArchivedProduct(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.restoreArchivedProduct(id);
+  }
 }

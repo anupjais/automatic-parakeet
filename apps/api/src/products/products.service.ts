@@ -676,6 +676,27 @@ export class ProductsService {
     return { message: 'Product image deleted successfully' };
   }
 
+  async restoreArchivedProduct(productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        status: 'ARCHIVED',
+        deletedAt: null,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Archived product not found');
+    }
+
+    return this.prisma.product.update({
+      where: { id: productId },
+      data: {
+        status: 'DRAFT',
+      },
+    });
+  }
+
   async restoreProduct(productId: string) {
     const product = await this.prisma.product.findFirst({
       where: {
@@ -691,6 +712,30 @@ export class ProductsService {
     return this.prisma.product.update({
       where: { id: productId },
       data: { deletedAt: null },
+    });
+  }
+
+  async archiveProduct(productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        deletedAt: null,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    if (product.status === 'ARCHIVED') {
+      throw new BadRequestException('Product is already archived');
+    }
+
+    return this.prisma.product.update({
+      where: { id: productId },
+      data: {
+        status: 'ARCHIVED',
+      },
     });
   }
 }
