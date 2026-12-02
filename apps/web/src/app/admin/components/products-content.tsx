@@ -12,6 +12,7 @@ import { CreateProductForm } from "./create-product-form";
 import { EditProductForm } from "./edit-product-form";
 
 import { ProductVariantsManager } from "./product-variants-manager";
+import { ProductImagesManager } from "./product-images-manager";
 
 export function ProductsContent() {
     const [products, setProducts] = useState<AdminProduct[]>([]);
@@ -34,6 +35,9 @@ export function ProductsContent() {
     const [expandedProductId, setExpandedProductId] = useState<string | null>(
         null,
     );
+    const [expandedImagesProductId, setExpandedImagesProductId] = useState<
+        string | null
+    >(null);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -541,6 +545,24 @@ export function ProductsContent() {
                                                             ? "Hide Variants"
                                                             : "Manage Variants"}
                                                     </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setExpandedImagesProductId(
+                                                                (current) =>
+                                                                    current ===
+                                                                    product.id
+                                                                        ? null
+                                                                        : product.id,
+                                                            )
+                                                        }
+                                                        className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-100"
+                                                    >
+                                                        {expandedImagesProductId ===
+                                                        product.id
+                                                            ? "Hide Images"
+                                                            : "Manage Images"}
+                                                    </button>
                                                 </div>
                                             </td>
                                         </tr>
@@ -554,6 +576,23 @@ export function ProductsContent() {
                                                     <ProductVariantsManager
                                                         productId={product.id}
                                                         onVariantsChanged={
+                                                            refreshProducts
+                                                        }
+                                                    />
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {expandedImagesProductId ===
+                                            product.id && (
+                                            <tr className="border-b border-slate-200 bg-slate-50/50">
+                                                <td
+                                                    colSpan={6}
+                                                    className="p-4 sm:p-5"
+                                                >
+                                                    <ProductImagesManager
+                                                        productId={product.id}
+                                                        images={product.images}
+                                                        onImagesChanged={
                                                             refreshProducts
                                                         }
                                                     />

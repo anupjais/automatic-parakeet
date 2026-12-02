@@ -5,6 +5,7 @@ import { ProductsService } from './products.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 
 import { InventoryService } from '../inventory/inventory.service.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 
 describe('ProductsService', () => {
   let service: ProductsService;
@@ -46,6 +47,13 @@ describe('ProductsService', () => {
         {
           provide: InventoryService,
           useValue: {},
+        },
+        {
+          provide: UploadsService,
+          useValue: {
+            uploadImage: vi.fn(),
+            deleteImage: vi.fn(),
+          },
         },
       ],
     }).compile();

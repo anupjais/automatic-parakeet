@@ -70,6 +70,7 @@ export interface AdminProduct {
         variants: number;
         images: number;
     };
+    images: AdminProductImage[];
 }
 
 export interface AdminInventory {
@@ -145,3 +146,14 @@ export interface AdminPaginatedResponse<T> {
 export type AdminProductsResponse = AdminPaginatedResponse<AdminProduct>;
 
 export type AdminCategoriesResponse = AdminPaginatedResponse<AdminCategory>;
+
+export interface AdminProductImage {
+    id: string;
+    productId: string;
+    imageUrl: string;
+    altText: string | null;
+    sortOrder: number;
+    isPrimary: boolean;
+    createdAt: string;
+    updatedAt: string;
+}

@@ -206,6 +206,7 @@ model ProductImage {
   id        String  @id @default(uuid()) @db.Uuid
   productId String  @map("product_id") @db.Uuid
   imageUrl  String  @map("image_url") @db.Text
+  publicId String? @map("public_id") @db.VarChar(255)
   altText   String? @map("alt_text") @db.VarChar(255)
   sortOrder Int     @default(0) @map("sort_order")
   isPrimary Boolean @default(false) @map("is_primary")

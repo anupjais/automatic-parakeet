@@ -5,9 +5,10 @@ import { InventoryModule } from '../inventory/inventory.module.js';
 
 import { ProductsController } from './products.controller.js';
 import { ProductsService } from './products.service.js';
+import { UploadsModule } from '../uploads/uploads.module.js';
 
 @Module({
-  imports: [AuthModule, InventoryModule],
+  imports: [AuthModule, InventoryModule, UploadsModule],
   controllers: [ProductsController],
   providers: [ProductsService],
 })
