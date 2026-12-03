@@ -1,0 +1,192 @@
+import { cookies } from "next/headers";
+import { NextRequest, NextResponse } from "next/server";
+
+import {
+    extractRefreshCookie,
+    getAccessTokenCookieName,
+    getAccessTokenCookieOptions,
+    getApiBaseUrl,
+    getFrontendOrigin,
+    getRefreshTokenCookieName,
+    getRefreshTokenCookieOptions,
+} from "@/lib/server/auth";
+
+interface AuthResponse {
+    data?: {
+        accessToken?: string;
+        user?: {
+            id: string;
+            name: string;
+            email: string;
+            role: string;
+        };
+    };
+}
+
+async function fetchOrders(accessToken: string, queryString: string) {
+    return fetch(`${getApiBaseUrl()}/api/v1/orders/admin/all${queryString}`, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+        },
+        cache: "no-store",
+    });
+}
+
+function clearSession(response: NextResponse) {
+    response.cookies.set(getAccessTokenCookieName(), "", {
+        ...getAccessTokenCookieOptions(),
+        maxAge: 0,
+    });
+
+    response.cookies.set(getRefreshTokenCookieName(), "", {
+        ...getRefreshTokenCookieOptions(0),
+        maxAge: 0,
+    });
+
+    return response;
+}
+
+export async function GET(request: NextRequest) {
+    try {
+        const cookieStore = await cookies();
+        const queryString = new URL(request.url).search;
+
+        let accessToken = cookieStore.get(getAccessTokenCookieName())?.value;
+
+        const refreshToken = cookieStore.get(
+            getRefreshTokenCookieName(),
+        )?.value;
+
+        if (!accessToken && !refreshToken) {
+            return NextResponse.json(
+                { message: "Authentication required" },
+                { status: 401 },
+            );
+        }
+
+        let ordersResponse: Response | undefined;
+
+        if (accessToken) {
+            ordersResponse = await fetchOrders(accessToken, queryString);
+        }
+
+        let rotatedCookie: ReturnType<typeof extractRefreshCookie> | null =
+            null;
+
+        if (!ordersResponse || ordersResponse.status === 401) {
+            if (!refreshToken) {
+                return clearSession(
+                    NextResponse.json(
+                        { message: "Session expired. Please log in again." },
+                        { status: 401 },
+                    ),
+                );
+            }
+
+            const refreshResponse = await fetch(
+                `${getApiBaseUrl()}/api/v1/auth/refresh`,
+                {
+                    method: "POST",
+                    headers: {
+                        Cookie: `${getRefreshTokenCookieName()}=${refreshToken}`,
+                        Origin: getFrontendOrigin(),
+                    },
+                    cache: "no-store",
+                },
+            );
+
+            const refreshed: AuthResponse = await refreshResponse.json();
+            const auth = refreshed.data;
+
+            if (!refreshResponse.ok) {
+                return clearSession(
+                    NextResponse.json(
+                        { message: "Session expired. Please log in again." },
+                        { status: 401 },
+                    ),
+                );
+            }
+
+            rotatedCookie = extractRefreshCookie(refreshResponse.headers);
+
+            if (!auth?.accessToken || !auth.user || !rotatedCookie) {
+                return clearSession(
+                    NextResponse.json(
+                        { message: "Invalid refresh response" },
+                        { status: 502 },
+                    ),
+                );
+            }
+
+            if (auth.user.role !== "ADMIN") {
+                await fetch(`${getApiBaseUrl()}/api/v1/auth/logout`, {
+                    method: "POST",
+                    headers: {
+                        Cookie: `${rotatedCookie.name}=${rotatedCookie.value}`,
+                        Origin: getFrontendOrigin(),
+                    },
+                    cache: "no-store",
+                });
+
+                return clearSession(
+                    NextResponse.json(
+                        { message: "Administrator access required" },
+                        { status: 403 },
+                    ),
+                );
+            }
+
+            accessToken = auth.accessToken;
+            ordersResponse = await fetchOrders(accessToken, queryString);
+        }
+
+        if (!ordersResponse) {
+            return NextResponse.json(
+                { message: "Unable to load orders" },
+                { status: 502 },
+            );
+        }
+
+        const result = await ordersResponse.json();
+
+        const response = NextResponse.json(result.data ?? result, {
+            status: ordersResponse.status,
+        });
+
+        if (rotatedCookie && accessToken) {
+            response.cookies.set(
+                getAccessTokenCookieName(),
+                accessToken,
+                getAccessTokenCookieOptions(),
+            );
+
+            response.cookies.set(
+                rotatedCookie.name,
+                rotatedCookie.value,
+                getRefreshTokenCookieOptions(rotatedCookie.maxAge),
+            );
+        }
+
+        if (ordersResponse.status === 401 || ordersResponse.status === 403) {
+            if (rotatedCookie) {
+                await fetch(`${getApiBaseUrl()}/api/v1/auth/logout`, {
+                    method: "POST",
+                    headers: {
+                        Cookie: `${rotatedCookie.name}=${rotatedCookie.value}`,
+                        Origin: getFrontendOrigin(),
+                    },
+                    cache: "no-store",
+                });
+            }
+
+            return clearSession(response);
+        }
+
+        return response;
+    } catch {
+        return NextResponse.json(
+            { message: "Unable to load orders" },
+            { status: 502 },
+        );
+    }
+}

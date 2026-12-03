@@ -13,6 +13,7 @@ export class EmailService {
   private readonly emailFrom: string;
   private readonly frontendOrigin: string;
   private readonly isTestEnvironment: boolean;
+  private readonly isDevelopmentEnvironment: boolean;
 
   constructor(private readonly configService: ConfigService) {
     this.isTestEnvironment =
@@ -25,6 +26,9 @@ export class EmailService {
     this.resend = this.isTestEnvironment
       ? null
       : new Resend(this.configService.getOrThrow<string>('RESEND_API_KEY'));
+
+    this.isDevelopmentEnvironment =
+      this.configService.get<string>('NODE_ENV') === 'development';
   }
 
   private escapeHtml(value: string): string {
@@ -46,6 +50,18 @@ export class EmailService {
       this.logger.debug(
         `Email delivery skipped in test environment for ${email}`,
       );
+      return;
+    }
+
+    if (this.isDevelopmentEnvironment) {
+      const verificationUrl = new URL('/verify-email', this.frontendOrigin);
+
+      verificationUrl.searchParams.set('token', token);
+
+      this.logger.log(
+        `Development verification URL for ${email}: ${verificationUrl.toString()}`,
+      );
+
       return;
     }
 
@@ -89,6 +105,60 @@ export class EmailService {
       this.logger.error('Email delivery failed', error);
       throw new InternalServerErrorException(
         'Unable to send verification email',
+      );
+    }
+  }
+
+  async sendPasswordResetEmail(email: string, token: string): Promise<void> {
+    if (this.isTestEnvironment) {
+      this.logger.debug(
+        `Password reset email skipped in test environment for ${email}`,
+      );
+      return;
+    }
+
+    const resetUrl = new URL('/reset-password', this.frontendOrigin);
+    resetUrl.searchParams.set('token', token);
+
+    if (this.isDevelopmentEnvironment) {
+      this.logger.log(
+        `Development password reset URL for ${email}: ${resetUrl.toString()}`,
+      );
+      return;
+    }
+
+    try {
+      const { error } = await this.resend!.emails.send({
+        from: this.emailFrom,
+        to: email,
+        subject: 'Reset your Premium Store password',
+        html: `
+        <div>
+          <h2>Password reset request</h2>
+          <p>We received a request to reset your password.</p>
+          <p>
+            <a href="${resetUrl.toString()}">Reset Password</a>
+          </p>
+          <p>This link expires in 30 minutes.</p>
+          <p>If you did not request this, you can ignore this email.</p>
+        </div>
+      `,
+      });
+
+      if (error) {
+        this.logger.error(`Password reset email failed: ${error.message}`);
+        throw new InternalServerErrorException(
+          'Unable to send password reset email',
+        );
+      }
+    } catch (error) {
+      if (error instanceof InternalServerErrorException) {
+        throw error;
+      }
+
+      this.logger.error('Password reset email delivery failed', error);
+      throw new InternalServerErrorException(
+        'Unable to send password reset email',
       );
     }
   }

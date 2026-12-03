@@ -57,6 +57,7 @@ model User {
   refreshSessions         RefreshSession[]
   emailVerificationTokens EmailVerificationToken[]
   orderStatusHistory      OrderStatusHistory[]
+  passwordResetTokens PasswordResetToken[]
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -97,6 +98,21 @@ model EmailVerificationToken {
 
   @@index([userId, expiresAt], map: "email_verification_tokens_user_expiry_idx")
   @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique(map: "password_reset_tokens_token_hash_key") @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId, expiresAt], map: "password_reset_tokens_user_expiry_idx")
+  @@map("password_reset_tokens")
 }
 
 model Address {

@@ -1,19 +1,18 @@
-import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+
+import { OrderStatus } from '../generated/prisma/enums.js';
+import { FulfillmentStatus } from '../generated/prisma/enums.js';
+import { ProductStatus } from '../generated/prisma/enums.js';
 
 import { OrdersService } from './orders.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-
-import { OrderStatus } from '../generated/prisma/enums.js';
-
-import { FulfillmentStatus } from '../generated/prisma/enums.js';
 import { EmailService } from '../email/email.service.js';
 
-import { ProductStatus } from '../generated/prisma/enums.js';
+import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
-
-import { Prisma } from '../generated/prisma/client.js';
+import { GetAdminOrdersQueryDto } from './dto/get-admin-orders-query.dto.js';
 
 describe('OrdersService', () => {
   let service: OrdersService;
@@ -69,6 +68,7 @@ describe('OrdersService', () => {
       count: vi.fn(),
     },
   };
+
   const inventoryServiceMock = {
     reserveStock: vi.fn(),
     releaseReservedStock: vi.fn(),
@@ -442,6 +442,160 @@ describe('OrdersService', () => {
     expect(
       emailServiceMock.sendDeliveryNotificationEmail,
     ).not.toHaveBeenCalled();
+  });
+
+  describe('getAdminOrders', () => {
+    const mockOrders = [
+      {
+        id: 'order-1',
+        orderNumber: 'ORD-001',
+        status: OrderStatus.PENDING,
+        fulfillmentStatus: FulfillmentStatus.UNFULFILLED,
+        user: {
+          id: userId,
+          name: 'Test Customer',
+          email: 'customer@example.com',
+        },
+        items: [],
+      },
+    ];
+
+    it('should return paginated admin orders', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(25);
+
+      const query = {
+        page: 1,
+        limit: 10,
+      } as GetAdminOrdersQueryDto;
+
+      const result = await service.getAdminOrders(query);
+
+      expect(result.data).toEqual(mockOrders);
+      expect(result.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 25,
+        totalPages: 3,
+      });
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 0,
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+        }),
+      );
+    });
+
+    it('should search by order number, customer name and email', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(1);
+
+      await service.getAdminOrders({
+        page: 1,
+        limit: 20,
+        search: 'customer',
+      } as GetAdminOrdersQueryDto);
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              {
+                orderNumber: {
+                  contains: 'customer',
+                  mode: 'insensitive',
+                },
+              },
+              {
+                user: {
+                  name: {
+                    contains: 'customer',
+                    mode: 'insensitive',
+                  },
+                },
+              },
+              {
+                user: {
+                  email: {
+                    contains: 'customer',
+                    mode: 'insensitive',
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('should filter orders by order and fulfillment status', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(1);
+
+      await service.getAdminOrders({
+        page: 1,
+        limit: 20,
+        status: OrderStatus.PENDING,
+        fulfillmentStatus: FulfillmentStatus.UNFULFILLED,
+      } as GetAdminOrdersQueryDto);
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            status: OrderStatus.PENDING,
+            fulfillmentStatus: FulfillmentStatus.UNFULFILLED,
+          },
+        }),
+      );
+    });
+
+    it('should filter orders by date range', async () => {
+      prismaMock.order.findMany.mockResolvedValue(mockOrders);
+      prismaMock.order.count.mockResolvedValue(1);
+
+      const fromDate = '2026-12-01T00:00:00.000Z';
+      const toDate = '2026-12-02T23:59:59.999Z';
+
+      await service.getAdminOrders({
+        page: 1,
+        limit: 20,
+        fromDate,
+        toDate,
+      } as GetAdminOrdersQueryDto);
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            createdAt: {
+              gte: new Date(fromDate),
+              lte: new Date(toDate),
+            },
+          },
+        }),
+      );
+    });
+
+    it('should return empty results when no orders match', async () => {
+      prismaMock.order.findMany.mockResolvedValue([]);
+      prismaMock.order.count.mockResolvedValue(0);
+
+      const result = await service.getAdminOrders({
+        page: 1,
+        limit: 20,
+      } as GetAdminOrdersQueryDto);
+
+      expect(result).toEqual({
+        data: [],
+        pagination: {
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+    });
   });
 
   // Cancel order

@@ -24,6 +24,7 @@ import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
 import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
 
 import { EmailService } from '../email/email.service.js';
+import { GetAdminOrdersQueryDto } from './dto/get-admin-orders-query.dto.js';
 
 @Injectable()
 export class OrdersService {
@@ -282,6 +283,82 @@ export class OrdersService {
       this.prisma.order.count({
         where: { userId },
       }),
+    ]);
+
+    return {
+      data: orders,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  async getAdminOrders(query: GetAdminOrdersQueryDto) {
+    const { page, limit, search, status, fulfillmentStatus, fromDate, toDate } =
+      query;
+
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.OrderWhereInput = {
+      ...(status && { status }),
+      ...(fulfillmentStatus && { fulfillmentStatus }),
+      ...(search && {
+        OR: [
+          {
+            orderNumber: {
+              contains: search,
+              mode: 'insensitive',
+            },
+          },
+          {
+            user: {
+              name: {
+                contains: search,
+                mode: 'insensitive',
+              },
+            },
+          },
+          {
+            user: {
+              email: {
+                contains: search,
+                mode: 'insensitive',
+              },
+            },
+          },
+        ],
+      }),
+      ...((fromDate || toDate) && {
+        createdAt: {
+          ...(fromDate && { gte: new Date(fromDate) }),
+          ...(toDate && { lte: new Date(toDate) }),
+        },
+      }),
+    };
+
+    const [orders, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+          items: true,
+        },
+        orderBy: {
+          createdAt: 'desc',
+        },
+        skip,
+        take: limit,
+      }),
+      this.prisma.order.count({ where }),
     ]);
 
     return {
