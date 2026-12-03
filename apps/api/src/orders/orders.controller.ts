@@ -25,6 +25,7 @@ import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
 import { GetUserOrdersQueryDto } from './dto/get-user-orders-query.dto.js';
 import { UpdateShipmentDto } from './dto/update-shipment.dto.js';
+import { GetAdminOrdersQueryDto } from './dto/get-admin-orders-query.dto.js';
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -46,6 +47,14 @@ export class OrdersController {
     @Query() query: GetUserOrdersQueryDto,
   ) {
     return this.ordersService.getUserOrders(userId, query.page, query.limit);
+  }
+
+  @Get('admin/all')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Get all orders (admin only)' })
+  getAdminOrders(@Query() query: GetAdminOrdersQueryDto) {
+    return this.ordersService.getAdminOrders(query);
   }
 
   @Get(':id')

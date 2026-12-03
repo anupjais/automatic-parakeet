@@ -28,6 +28,7 @@ import { EmailService } from '../email/email.service.js';
 
 const BCRYPT_ROUNDS = 12;
 const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
 
 @Injectable()
 export class AuthService {
@@ -168,6 +169,120 @@ export class AuthService {
         'If an unverified account exists for this email, a verification link will be sent.',
     };
   }
+
+  async forgotPassword(emailAddress: string) {
+    const email = emailAddress.trim().toLowerCase();
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+      },
+    });
+
+    if (user && user.status === UserStatus.ACTIVE) {
+      const resetToken = randomBytes(32).toString('base64url');
+
+      const tokenHash = createHash('sha256').update(resetToken).digest('hex');
+
+      const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.passwordResetToken.deleteMany({
+          where: {
+            userId: user.id,
+            usedAt: null,
+          },
+        });
+
+        await tx.passwordResetToken.create({
+          data: {
+            userId: user.id,
+            tokenHash,
+            expiresAt,
+          },
+        });
+      });
+
+      try {
+        await this.emailService.sendPasswordResetEmail(user.email, resetToken);
+      } catch {
+        // Keep the public response generic to prevent email enumeration.
+      }
+    }
+
+    return {
+      message:
+        'If an account exists for this email, a password reset link will be sent.',
+    };
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    if (!token) {
+      throw new BadRequestException('Password reset token is required');
+    }
+
+    if (Buffer.byteLength(newPassword, 'utf8') > 72) {
+      throw new BadRequestException(
+        'Password exceeds the maximum supported length',
+      );
+    }
+
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const now = new Date();
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const resetToken = await tx.passwordResetToken.findUnique({
+        where: { tokenHash },
+      });
+
+      if (!resetToken || resetToken.usedAt || resetToken.expiresAt <= now) {
+        return false;
+      }
+
+      const consumed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetToken.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+
+      if (consumed.count !== 1) {
+        return false;
+      }
+
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash },
+      });
+
+      await tx.refreshSession.updateMany({
+        where: {
+          userId: resetToken.userId,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
+
+      return true;
+    });
+
+    if (!result) {
+      throw new BadRequestException(
+        'Invalid, expired, or already-used password reset token',
+      );
+    }
+
+    return {
+      message: 'Password reset successfully. Please log in again.',
+    };
+  }
+
   async verifyEmail(token: string) {
     if (!token) {
       throw new BadRequestException('Verification token is required');

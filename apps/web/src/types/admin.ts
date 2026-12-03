@@ -7,6 +7,14 @@ export type OrderStatus =
     | "CANCELLED"
     | "REFUNDED";
 
+export type FulfillmentStatus =
+    | "UNFULFILLED"
+    | "PROCESSING"
+    | "SHIPPED"
+    | "DELIVERED"
+    | "RETURN_REQUESTED"
+    | "RETURNED";
+
 export interface AdminDashboardResponse {
     overview: {
         totalOrders: number;
@@ -49,6 +57,57 @@ export interface AdminPaginationMeta {
     page: number;
     limit: number;
     totalPages: number;
+}
+
+export interface AdminOrder {
+    id: string;
+    orderNumber: string;
+    userId: string;
+    status: OrderStatus;
+    fulfillmentStatus: FulfillmentStatus;
+    subtotal: string;
+    discount: string;
+    shippingFee: string;
+    total: string;
+    currency: string;
+    shippingName: string;
+    shippingPhone: string;
+    shippingAddress: string;
+    shippingCity: string;
+    shippingState: string;
+    shippingPostalCode: string;
+    shippingCountry: string;
+    trackingNumber: string | null;
+    carrier: string | null;
+    trackingUrl: string | null;
+    estimatedDeliveryAt: string | null;
+    shippedAt: string | null;
+    deliveredAt: string | null;
+    notes: string | null;
+    createdAt: string;
+    updatedAt: string;
+
+    user: {
+        id: string;
+        name: string;
+        email: string;
+    };
+
+    items: {
+        id: string;
+        variantId: string;
+        productName: string;
+        variantName: string;
+        sku: string;
+        quantity: number;
+        unitPrice: string;
+        lineTotal: string;
+    }[];
+}
+
+export interface AdminOrdersResponse {
+    data: AdminOrder[];
+    pagination: AdminPaginationMeta;
 }
 
 export interface AdminProduct {

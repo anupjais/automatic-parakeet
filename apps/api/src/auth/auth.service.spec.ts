@@ -51,6 +51,12 @@ describe('AuthService', () => {
       updateMany: vi.fn(),
       create: vi.fn(),
     },
+    passwordResetToken: {
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
   };
 
   const prismaMock = {
@@ -80,6 +86,7 @@ describe('AuthService', () => {
 
   const emailMock = {
     sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
+    sendPasswordResetEmail: vi.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(() => {
@@ -540,6 +547,164 @@ describe('AuthService', () => {
       data: {
         revokedAt: expect.any(Date),
       },
+    });
+  });
+
+  describe('forgotPassword', () => {
+    it('should create a reset token and send a reset email', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(activeUser);
+      txMock.passwordResetToken.deleteMany.mockResolvedValue({ count: 0 });
+      txMock.passwordResetToken.create.mockResolvedValue({});
+
+      const result = await service.forgotPassword(' CUSTOMER@EXAMPLE.COM ');
+
+      expect(result.message).toContain('If an account exists');
+
+      expect(prismaMock.user.findUnique).toHaveBeenCalledWith({
+        where: { email: 'customer@example.com' },
+        select: {
+          id: true,
+          email: true,
+          status: true,
+        },
+      });
+
+      expect(txMock.passwordResetToken.create).toHaveBeenCalled();
+
+      const createCall = txMock.passwordResetToken.create.mock.calls[0][0];
+      const rawToken = emailMock.sendPasswordResetEmail.mock.calls[0][1];
+
+      expect(createCall.data.tokenHash).toBe(
+        createHash('sha256').update(rawToken).digest('hex'),
+      );
+
+      expect(createCall.data.expiresAt).toBeInstanceOf(Date);
+
+      expect(emailMock.sendPasswordResetEmail).toHaveBeenCalledWith(
+        activeUser.email,
+        rawToken,
+      );
+    });
+
+    it('should return a generic response when the user does not exist', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(null);
+
+      const result = await service.forgotPassword('unknown@example.com');
+
+      expect(result.message).toContain('If an account exists');
+      expect(txMock.passwordResetToken.create).not.toHaveBeenCalled();
+      expect(emailMock.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+
+    it('should return a generic response for inactive users', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({
+        ...activeUser,
+        status: UserStatus.INACTIVE,
+      });
+
+      const result = await service.forgotPassword(activeUser.email);
+
+      expect(result.message).toContain('If an account exists');
+      expect(txMock.passwordResetToken.create).not.toHaveBeenCalled();
+      expect(emailMock.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('should reset the password and revoke refresh sessions', async () => {
+      const rawToken = 'valid-reset-token';
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+      txMock.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'reset-token-123',
+        userId: activeUser.id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        usedAt: null,
+      });
+
+      txMock.passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
+      txMock.user.update.mockResolvedValue({});
+      txMock.refreshSession.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.resetPassword(rawToken, 'NewPassword@123');
+
+      expect(result.message).toContain('successfully');
+
+      expect(txMock.passwordResetToken.updateMany).toHaveBeenCalled();
+      expect(txMock.user.update).toHaveBeenCalled();
+
+      const updatedUser = txMock.user.update.mock.calls[0][0];
+
+      expect(
+        await bcrypt.compare('NewPassword@123', updatedUser.data.passwordHash),
+      ).toBe(true);
+
+      expect(txMock.refreshSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: activeUser.id,
+            revokedAt: null,
+          },
+        }),
+      );
+    });
+
+    it('should reject an invalid token', async () => {
+      txMock.passwordResetToken.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.resetPassword('invalid-token', 'NewPassword@123'),
+      ).rejects.toThrow();
+
+      expect(txMock.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject an expired token', async () => {
+      txMock.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'reset-token-123',
+        userId: activeUser.id,
+        expiresAt: new Date(Date.now() - 1000),
+        usedAt: null,
+      });
+
+      await expect(
+        service.resetPassword('expired-token', 'NewPassword@123'),
+      ).rejects.toThrow();
+
+      expect(txMock.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject an already-used token', async () => {
+      txMock.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'reset-token-123',
+        userId: activeUser.id,
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        usedAt: new Date(),
+      });
+
+      await expect(
+        service.resetPassword('used-token', 'NewPassword@123'),
+      ).rejects.toThrow();
+
+      expect(txMock.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject when another request has already consumed the token', async () => {
+      txMock.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'reset-token-123',
+        userId: activeUser.id,
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        usedAt: null,
+      });
+
+      txMock.passwordResetToken.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.resetPassword('valid-reset-token', 'NewPassword@123'),
+      ).rejects.toThrow();
+
+      expect(txMock.user.update).not.toHaveBeenCalled();
     });
   });
 });
