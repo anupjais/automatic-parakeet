@@ -284,3 +284,43 @@ export interface AdminCustomersResponse {
 export interface UpdateCustomerStatusPayload {
     status: CustomerStatus;
 }
+
+export type CouponType = "PERCENTAGE" | "FIXED";
+
+export interface AdminCoupon {
+    id: string;
+    code: string;
+    type: CouponType;
+    value: string;
+    minimumOrderAmount: string | null;
+    maximumDiscount: string | null;
+    usageLimit: number | null;
+    usageCount: number;
+    startsAt: string | null;
+    expiresAt: string | null;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface AdminCouponsResponse {
+    data: AdminCoupon[];
+    pagination: AdminPaginationMeta;
+}
+
+export interface CreateCouponPayload {
+    code: string;
+    type: CouponType;
+    value: number;
+    minimumOrderAmount?: number;
+    maximumDiscount?: number;
+    usageLimit?: number;
+    startsAt?: string;
+    expiresAt?: string;
+}
+
+export type UpdateCouponPayload = Partial<Omit<CreateCouponPayload, "code">>;
+
+export interface UpdateCouponStatusPayload {
+    isActive: boolean;
+}
