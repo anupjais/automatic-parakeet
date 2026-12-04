@@ -324,3 +324,36 @@ export type UpdateCouponPayload = Partial<Omit<CreateCouponPayload, "code">>;
 export interface UpdateCouponStatusPayload {
     isActive: boolean;
 }
+
+export type ReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface AdminReview {
+    id: string;
+    userId: string;
+    productId: string;
+    rating: number;
+    title: string | null;
+    comment: string | null;
+    status: ReviewStatus;
+    isVerifiedPurchase: boolean;
+    createdAt: string;
+    updatedAt: string;
+
+    user: {
+        id: string;
+        name: string;
+        email: string;
+    };
+
+    product: {
+        id: string;
+        name: string;
+        slug: string;
+    };
+}
+
+export type AdminReviewsResponse = AdminPaginatedResponse<AdminReview>;
+
+export interface UpdateReviewStatusPayload {
+    status: ReviewStatus;
+}

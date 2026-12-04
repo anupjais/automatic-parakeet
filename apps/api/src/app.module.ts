@@ -18,6 +18,7 @@ import { OrdersModule } from './orders/orders.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { CouponsModule } from './coupons/coupons.module.js';
+import { ReviewsModule } from './reviews/reviews.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -43,6 +44,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CustomersModule,
     UploadsModule,
     CouponsModule,
+    ReviewsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
