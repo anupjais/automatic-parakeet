@@ -11,8 +11,12 @@ describe('CustomersService', () => {
   const mockPrismaService = {
     user: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
       update: vi.fn(),
     },
+    $transaction: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -133,6 +137,104 @@ describe('CustomersService', () => {
       ).rejects.toThrow(NotFoundException);
 
       expect(mockPrismaService.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAdminCustomers', () => {
+    it('should return paginated customers', async () => {
+      const customers = [
+        {
+          id: 'customer-id',
+          name: 'Anup Kumar',
+          email: 'anup@example.com',
+          role: 'CUSTOMER',
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ];
+
+      mockPrismaService.user.findMany.mockResolvedValue(customers);
+      mockPrismaService.user.count.mockResolvedValue(1);
+
+      mockPrismaService.$transaction.mockImplementation(
+        (queries: Promise<unknown>[]) => Promise.all(queries),
+      );
+
+      await expect(
+        service.getAdminCustomers({
+          page: 1,
+          limit: 20,
+        }),
+      ).resolves.toEqual({
+        data: customers,
+        pagination: {
+          page: 1,
+          limit: 20,
+          total: 1,
+          totalPages: 1,
+        },
+      });
+    });
+
+    it('should apply search and status filters', async () => {
+      mockPrismaService.user.findMany.mockResolvedValue([]);
+      mockPrismaService.user.count.mockResolvedValue(0);
+
+      mockPrismaService.$transaction.mockImplementation(
+        (queries: Promise<unknown>[]) => Promise.all(queries),
+      );
+
+      await service.getAdminCustomers({
+        page: 1,
+        limit: 20,
+        search: 'Anup',
+        status: 'ACTIVE',
+      });
+
+      expect(mockPrismaService.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            role: 'CUSTOMER',
+            status: 'ACTIVE',
+            OR: [
+              { name: { contains: 'Anup', mode: 'insensitive' } },
+              { email: { contains: 'Anup', mode: 'insensitive' } },
+            ],
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('updateCustomerStatus', () => {
+    it('should update customer status', async () => {
+      const customer = {
+        id: 'customer-id',
+        name: 'Anup Kumar',
+        email: 'anup@example.com',
+        role: 'CUSTOMER',
+        status: 'SUSPENDED',
+        emailVerifiedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      mockPrismaService.user.findFirst.mockResolvedValue({
+        id: customer.id,
+      });
+
+      mockPrismaService.user.update.mockResolvedValue(customer);
+
+      await expect(
+        service.updateCustomerStatus('customer-id', {
+          status: 'SUSPENDED',
+        }),
+      ).resolves.toEqual(customer);
+
+      expect(mockPrismaService.user.findFirst).toHaveBeenCalled();
+      expect(mockPrismaService.user.update).toHaveBeenCalled();
     });
   });
 });

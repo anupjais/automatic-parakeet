@@ -262,3 +262,25 @@ export interface AdjustInventoryPayload {
     quantity: number;
     reason: string;
 }
+
+export type CustomerStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED";
+
+export interface AdminCustomer {
+    id: string;
+    name: string;
+    email: string;
+    role: "CUSTOMER";
+    status: CustomerStatus;
+    emailVerifiedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface AdminCustomersResponse {
+    data: AdminCustomer[];
+    pagination: AdminPaginationMeta;
+}
+
+export interface UpdateCustomerStatusPayload {
+    status: CustomerStatus;
+}
