@@ -15,6 +15,9 @@ export type FulfillmentStatus =
     | "RETURN_REQUESTED"
     | "RETURNED";
 
+export type InventoryStockStatus = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+
+export type InventoryAdjustmentType = "ADD" | "REMOVE";
 export interface AdminDashboardResponse {
     overview: {
         totalOrders: number;
@@ -215,4 +218,47 @@ export interface AdminProductImage {
     isPrimary: boolean;
     createdAt: string;
     updatedAt: string;
+}
+
+export interface AdminInventoryItem {
+    id: string;
+    variantId: string;
+    quantity: number;
+    reservedQuantity: number;
+    lowStockThreshold: number;
+    availableQuantity: number;
+    status: InventoryStockStatus;
+    updatedAt: string;
+    variant: {
+        id: string;
+        sku: string;
+        name: string;
+        price: string;
+        isActive: boolean;
+        product: {
+            id: string;
+            name: string;
+            slug: string;
+            status: ProductStatus;
+        };
+    };
+}
+export interface AdminInventorySummary {
+    totalVariants: number;
+    totalPhysicalStock: number;
+    totalReservedStock: number;
+    totalAvailableStock: number;
+    lowStockVariants: number;
+    outOfStockVariants: number;
+}
+
+export interface AdminInventoryResponse {
+    data: AdminInventoryItem[];
+    pagination: AdminPaginationMeta;
+}
+
+export interface AdjustInventoryPayload {
+    type: InventoryAdjustmentType;
+    quantity: number;
+    reason: string;
 }
