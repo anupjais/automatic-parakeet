@@ -8,18 +8,16 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AdminModule } from './admin/admin.module.js';
-
 import { CategoriesModule } from './categories/categories.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { CartModule } from './cart/cart.module.js';
-
 import { WishlistModule } from './wishlist/wishlist.module.js';
 import { AddressModule } from './address/address.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { OrdersModule } from './orders/orders.module.js';
-
 import { CustomersModule } from './customers/customers.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
+import { CouponsModule } from './coupons/coupons.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -44,6 +42,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     OrdersModule,
     CustomersModule,
     UploadsModule,
+    CouponsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
