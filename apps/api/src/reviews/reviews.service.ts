@@ -5,7 +5,6 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../database/prisma.service.js';
-import { ReviewStatus } from '../generated/prisma/enums.js';
 
 import { AdminReviewQueryDto } from './dto/admin-review-query.dto.js';
 import { UpdateReviewStatusDto } from './dto/update-review-status.dto.js';
