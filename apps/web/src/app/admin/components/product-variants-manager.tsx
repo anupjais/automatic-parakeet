@@ -49,29 +49,34 @@ export function ProductVariantsManager({
         useState<AdminProductVariant | null>(null);
     const [form, setForm] = useState<VariantFormState>(INITIAL_FORM);
 
+    const fetchVariants = useCallback(async (): Promise<
+        AdminProductVariant[]
+    > => {
+        const response = await fetch(
+            `/api/v1/admin/products/${productId}/variants`,
+            {
+                credentials: "same-origin",
+                cache: "no-store",
+            },
+        );
+
+        if (response.status === 401 || response.status === 403) {
+            router.push("/login");
+            throw new Error("Authentication required.");
+        }
+
+        if (!response.ok) {
+            throw new Error("Unable to load product variants.");
+        }
+
+        return response.json() as Promise<AdminProductVariant[]>;
+    }, [productId, router]);
+
     const loadVariants = useCallback(async () => {
-        setLoading(true);
         setError("");
 
         try {
-            const response = await fetch(
-                `/api/v1/admin/products/${productId}/variants`,
-                {
-                    credentials: "same-origin",
-                    cache: "no-store",
-                },
-            );
-
-            if (response.status === 401 || response.status === 403) {
-                router.push("/login");
-                return;
-            }
-
-            if (!response.ok) {
-                throw new Error("Unable to load product variants.");
-            }
-
-            const result: AdminProductVariant[] = await response.json();
+            const result = await fetchVariants();
             setVariants(result);
         } catch (err) {
             setError(
@@ -80,11 +85,39 @@ export function ProductVariantsManager({
         } finally {
             setLoading(false);
         }
-    }, [productId, router]);
+    }, [fetchVariants]);
 
     useEffect(() => {
-        void loadVariants();
-    }, [loadVariants]);
+        let ignore = false;
+
+        async function initializeVariants() {
+            try {
+                const result = await fetchVariants();
+
+                if (!ignore) {
+                    setVariants(result);
+                }
+            } catch (err) {
+                if (!ignore) {
+                    setError(
+                        err instanceof Error
+                            ? err.message
+                            : "Something went wrong.",
+                    );
+                }
+            } finally {
+                if (!ignore) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        void initializeVariants();
+
+        return () => {
+            ignore = true;
+        };
+    }, [fetchVariants]);
 
     function openCreateForm() {
         setEditingVariant(null);
@@ -242,6 +275,8 @@ export function ProductVariantsManager({
             );
 
             closeForm();
+
+            setLoading(true);
             await loadVariants();
             onVariantsChanged();
         } catch (err) {
@@ -291,6 +326,7 @@ export function ProductVariantsManager({
                     : "Variant activated successfully.",
             );
 
+            setLoading(true);
             await loadVariants();
             onVariantsChanged();
         } catch (err) {
@@ -493,7 +529,8 @@ export function ProductVariantsManager({
                             className="w-full rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                         />
                         <span className="text-xs text-slate-400">
-                            Example: {"{"}"color": "Black", "size": "M"{"}"}
+                            Example: {"{"}&quot;color&quot;: &quot;Black&quot;,
+                            &quot;size&quot;: &quot;M&quot;{"}"}
                         </span>
                     </label>
 

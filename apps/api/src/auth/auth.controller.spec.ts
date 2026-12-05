@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConfigService } from '@nestjs/config';
+import { UserRole } from '../generated/prisma/enums.js';
+
 import { AuthController } from './auth.controller.js';
+
+import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service.js';
 
 describe('AuthController', () => {
@@ -50,7 +53,7 @@ describe('AuthController', () => {
       id: 'user-uuid-123',
       name: 'Test Customer',
       email: 'customer@example.com',
-      role: 'CUSTOMER',
+      role: UserRole.CUSTOMER,
     };
 
     expect(controller.getProfile(user)).toEqual(user);

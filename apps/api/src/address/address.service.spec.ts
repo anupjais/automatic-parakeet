@@ -59,7 +59,13 @@ describe('AddressService', () => {
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+
+    txMock.$queryRaw.mockResolvedValue([]);
+
+    prismaMock.$transaction.mockImplementation(async (callback) =>
+      callback(txMock),
+    );
 
     service = new AddressService(prismaMock as unknown as PrismaService);
   });
@@ -144,6 +150,28 @@ describe('AddressService', () => {
     });
   });
 
+  it('should acquire a user-level advisory lock before creating an address', async () => {
+    txMock.address.count.mockResolvedValue(0);
+    txMock.address.updateMany.mockResolvedValue({ count: 0 });
+    txMock.address.create.mockResolvedValue(address);
+
+    await service.createAddress(userId, {
+      fullName: 'Test Customer',
+      phone: '+919876543210',
+      addressLine1: 'Flat 402, Green Residency',
+      city: 'Pune',
+      state: 'Maharashtra',
+      postalCode: '411001',
+      country: 'India',
+    });
+
+    expect(txMock.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(txMock.address.count).toHaveBeenCalledTimes(1);
+
+    expect(txMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      txMock.address.count.mock.invocationCallOrder[0],
+    );
+  });
   // Retrieve addresses
 
   it('should retrieve all customer addresses', async () => {
@@ -209,6 +237,65 @@ describe('AddressService', () => {
     expect(txMock.address.update).not.toHaveBeenCalled();
   });
 
+  it('should make an existing non-default address the default', async () => {
+    txMock.address.findFirst.mockResolvedValue(secondAddress);
+    txMock.address.updateMany.mockResolvedValue({ count: 1 });
+    txMock.address.update.mockResolvedValue({
+      ...secondAddress,
+      isDefault: true,
+    });
+
+    const result = await service.updateAddress(userId, secondAddressId, {
+      isDefault: true,
+    });
+
+    expect(result.isDefault).toBe(true);
+
+    expect(txMock.address.updateMany).toHaveBeenCalledWith({
+      where: { userId, isDefault: true },
+      data: { isDefault: false },
+    });
+
+    expect(txMock.address.update).toHaveBeenCalledWith({
+      where: { id: secondAddressId },
+      data: { isDefault: true },
+    });
+  });
+
+  it('should update address details without changing its default status', async () => {
+    txMock.address.findFirst.mockResolvedValue(secondAddress);
+    txMock.address.update.mockResolvedValue({
+      ...secondAddress,
+      city: 'Mumbai',
+    });
+
+    const result = await service.updateAddress(userId, secondAddressId, {
+      city: 'Mumbai',
+    });
+
+    expect(result.city).toBe('Mumbai');
+    expect(result.isDefault).toBe(false);
+
+    expect(txMock.address.updateMany).not.toHaveBeenCalled();
+
+    expect(txMock.address.update).toHaveBeenCalledWith({
+      where: { id: secondAddressId },
+      data: { city: 'Mumbai' },
+    });
+  });
+
+  it('should throw NotFoundException when updating a nonexistent address', async () => {
+    txMock.address.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.updateAddress(userId, 'nonexistent-address-id', {
+        city: 'Mumbai',
+      }),
+    ).rejects.toThrow(NotFoundException);
+
+    expect(txMock.address.update).not.toHaveBeenCalled();
+  });
+
   // Set default address
 
   it('should set another address as default', async () => {
@@ -227,6 +314,27 @@ describe('AddressService', () => {
       where: { userId, isDefault: true },
       data: { isDefault: false },
     });
+  });
+
+  it('should not update anything when the address is already the default', async () => {
+    txMock.address.findFirst.mockResolvedValue(address);
+
+    const result = await service.setDefaultAddress(userId, addressId);
+
+    expect(result).toEqual(address);
+    expect(txMock.address.updateMany).not.toHaveBeenCalled();
+    expect(txMock.address.update).not.toHaveBeenCalled();
+  });
+
+  it('should throw NotFoundException when setting a nonexistent address as default', async () => {
+    txMock.address.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.setDefaultAddress(userId, 'nonexistent-address-id'),
+    ).rejects.toThrow(NotFoundException);
+
+    expect(txMock.address.updateMany).not.toHaveBeenCalled();
+    expect(txMock.address.update).not.toHaveBeenCalled();
   });
 
   // Delete address
@@ -264,6 +372,50 @@ describe('AddressService', () => {
     await expect(service.deleteAddress(userId, addressId)).rejects.toThrow(
       NotFoundException,
     );
+
+    expect(txMock.address.delete).not.toHaveBeenCalled();
+  });
+
+  it('should delete a non-default address without promoting another address', async () => {
+    txMock.address.findFirst.mockResolvedValue(secondAddress);
+    txMock.address.delete.mockResolvedValue(secondAddress);
+
+    const result = await service.deleteAddress(userId, secondAddressId);
+
+    expect(result).toEqual({
+      message: 'Address deleted successfully',
+    });
+    expect(txMock.address.delete).toHaveBeenCalledWith({
+      where: { id: secondAddressId },
+    });
+    expect(txMock.address.update).not.toHaveBeenCalled();
+  });
+
+  it('should delete the only default address without promoting another address', async () => {
+    txMock.address.findFirst
+      .mockResolvedValueOnce(address)
+      .mockResolvedValueOnce(null);
+    txMock.address.findMany.mockResolvedValue([]);
+
+    const result = await service.deleteAddress(userId, addressId);
+
+    expect(result).toEqual({
+      message: 'Address deleted successfully',
+    });
+
+    expect(txMock.address.delete).toHaveBeenCalledWith({
+      where: { id: addressId },
+    });
+
+    expect(txMock.address.update).not.toHaveBeenCalled();
+  });
+
+  it('should reject deleting an address belonging to another user', async () => {
+    txMock.address.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.deleteAddress('another-user-id', addressId),
+    ).rejects.toThrow(NotFoundException);
 
     expect(txMock.address.delete).not.toHaveBeenCalled();
   });

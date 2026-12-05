@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { InventoryMovementService } from './inventory-movement.service.js';
 
@@ -60,86 +60,162 @@ export class InventoryService {
   async getAdminInventory(query: GetAdminInventoryQueryDto) {
     const { page, limit, search, stockStatus, isActive } = query;
 
-    const where: Prisma.InventoryWhereInput = {
-      ...(isActive !== undefined && {
-        variant: { isActive },
-      }),
-      ...(search && {
-        variant: {
-          ...(isActive !== undefined && { isActive }),
-          OR: [
-            {
-              sku: {
-                contains: search,
-                mode: 'insensitive',
-              },
-            },
-            {
-              name: {
-                contains: search,
-                mode: 'insensitive',
-              },
-            },
-            {
-              product: {
-                name: {
-                  contains: search,
-                  mode: 'insensitive',
-                },
-              },
-            },
-          ],
-        },
-      }),
+    const conditions: Prisma.Sql[] = [];
+
+    if (isActive !== undefined) {
+      conditions.push(Prisma.sql`v.is_active = ${isActive}`);
+    }
+
+    if (search) {
+      const searchTerm = `%${search}%`;
+
+      conditions.push(
+        Prisma.sql`(
+        v.sku ILIKE ${searchTerm}
+        OR v.name ILIKE ${searchTerm}
+        OR p.name ILIKE ${searchTerm}
+    )`,
+      );
+    }
+
+    switch (stockStatus) {
+      case InventoryStockStatus.OUT_OF_STOCK:
+        conditions.push(Prisma.sql`(i.quantity - i.reserved_quantity) <= 0`);
+        break;
+
+      case InventoryStockStatus.LOW_STOCK:
+        conditions.push(Prisma.sql`(
+          (i.quantity - i.reserved_quantity) > 0
+          AND (i.quantity - i.reserved_quantity) <= i.low_stock_threshold
+        )`);
+        break;
+
+      case InventoryStockStatus.IN_STOCK:
+        conditions.push(
+          Prisma.sql`(i.quantity - i.reserved_quantity) > i.low_stock_threshold`,
+        );
+        break;
+    }
+
+    const whereClause =
+      conditions.length > 0
+        ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+        : Prisma.empty;
+
+    const offset = (page - 1) * limit;
+
+    type AdminInventoryRow = {
+      id: string;
+      variantId: string;
+      quantity: number;
+      reservedQuantity: number;
+      lowStockThreshold: number;
+      createdAt: Date;
+      updatedAt: Date;
+      productId: string;
+      sku: string;
+      variantName: string;
+      price: string;
+      compareAtPrice: string | null;
+      attributes: unknown;
+      isActive: boolean;
+      variantCreatedAt: Date;
+      variantUpdatedAt: Date;
+      product_id: string;
+      productName: string;
+      productSlug: string;
+      productStatus: string;
     };
 
-    const inventories = await this.prisma.inventory.findMany({
-      where,
-      include: {
+    const [inventories, countResult] = await Promise.all([
+      this.prisma.$queryRaw<AdminInventoryRow[]>(Prisma.sql`
+        SELECT
+          i.id,
+          i.variant_id AS "variantId",
+          i.quantity,
+          i.reserved_quantity AS "reservedQuantity",
+          i.low_stock_threshold AS "lowStockThreshold",
+          i.created_at AS "createdAt",
+          i.updated_at AS "updatedAt",
+          v.product_id AS "productId",
+          v.sku,
+          v.name AS "variantName",
+          v.price::text AS "price",
+          v.compare_at_price::text AS "compareAtPrice",
+          v.attributes,
+          v.is_active AS "isActive",
+          v.created_at AS "variantCreatedAt",
+          v.updated_at AS "variantUpdatedAt",
+          p.id AS "product_id",
+          p.name AS "productName",
+          p.slug AS "productSlug",
+          p.status AS "productStatus"
+        FROM inventory i
+        INNER JOIN product_variants v ON v.id = i.variant_id
+        INNER JOIN products p ON p.id = v.product_id
+        ${whereClause}
+        ORDER BY i.updated_at DESC, i.id ASC
+        LIMIT ${limit}
+        OFFSET ${offset}
+      `),
+
+      this.prisma.$queryRaw<{ total: number }[]>(Prisma.sql`
+        SELECT COUNT(*)::int AS total
+        FROM inventory i
+        INNER JOIN product_variants v ON v.id = i.variant_id
+        INNER JOIN products p ON p.id = v.product_id
+        ${whereClause}
+      `),
+    ]);
+
+    const data = inventories.map((row) => {
+      const availableQuantity = row.quantity - row.reservedQuantity;
+
+      let status: InventoryStockStatus;
+
+      if (availableQuantity <= 0) {
+        status = InventoryStockStatus.OUT_OF_STOCK;
+      } else if (availableQuantity <= row.lowStockThreshold) {
+        status = InventoryStockStatus.LOW_STOCK;
+      } else {
+        status = InventoryStockStatus.IN_STOCK;
+      }
+
+      return {
+        id: row.id,
+        variantId: row.variantId,
+        quantity: row.quantity,
+        reservedQuantity: row.reservedQuantity,
+        lowStockThreshold: row.lowStockThreshold,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        availableQuantity,
+        status,
         variant: {
-          include: {
-            product: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-                status: true,
-              },
-            },
+          id: row.variantId,
+          productId: row.productId,
+          sku: row.sku,
+          name: row.variantName,
+          price: row.price,
+          compareAtPrice: row.compareAtPrice,
+          attributes: row.attributes,
+          isActive: row.isActive,
+          createdAt: row.variantCreatedAt,
+          updatedAt: row.variantUpdatedAt,
+          product: {
+            id: row.product_id,
+            name: row.productName,
+            slug: row.productSlug,
+            status: row.productStatus,
           },
         },
-      },
-      orderBy: { updatedAt: 'desc' },
+      };
     });
 
-    const filteredInventories = inventories
-      .map((inventory) => {
-        const availableQuantity =
-          inventory.quantity - inventory.reservedQuantity;
-
-        let status: InventoryStockStatus;
-
-        if (availableQuantity <= 0) {
-          status = InventoryStockStatus.OUT_OF_STOCK;
-        } else if (availableQuantity <= inventory.lowStockThreshold) {
-          status = InventoryStockStatus.LOW_STOCK;
-        } else {
-          status = InventoryStockStatus.IN_STOCK;
-        }
-
-        return {
-          ...inventory,
-          availableQuantity,
-          status,
-        };
-      })
-      .filter((inventory) => !stockStatus || inventory.status === stockStatus);
-
-    const total = filteredInventories.length;
-    const skip = (page - 1) * limit;
+    const total = countResult[0]?.total ?? 0;
 
     return {
-      data: filteredInventories.slice(skip, skip + limit),
+      data,
       pagination: {
         page,
         limit,
