@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 
-import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { InventoryMovementType } from '../generated/prisma/enums.js';
 
@@ -18,8 +17,6 @@ interface RecordMovementDto {
 
 @Injectable()
 export class InventoryMovementService {
-  constructor(private readonly prisma: PrismaService) {}
-
   async recordMovement(
     tx: Prisma.TransactionClient,
     dto: RecordMovementDto,

@@ -6,7 +6,7 @@ import {
 
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { UserRole, UserStatus } from '../generated/prisma/enums.js';
+import { UserRole } from '../generated/prisma/enums.js';
 
 import { GetAdminCustomersQueryDto } from './dto/get-admin-customers-query.dto.js';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto.js';
