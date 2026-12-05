@@ -6,6 +6,8 @@ import {
   Logger,
 } from '@nestjs/common';
 
+import { buildCatalogueQuery, type CatalogueRow } from './catalogue-query.js';
+
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
@@ -20,6 +22,7 @@ import { UpdateProductVariantDto } from './dto/update-product-variant.dto.js';
 import { CreateProductImageDto } from './dto/create-product-image.dto.js';
 import { UpdateProductImageDto } from './dto/update-product-image.dto.js';
 import { ReplaceProductImageDto } from './dto/replace-product-image.dto.js';
+import { ProductQueryDto } from './dto/product-query.dto.js';
 
 @Injectable()
 export class ProductsService {
@@ -66,22 +69,97 @@ export class ProductsService {
   }
 
   // Get all active products
-  async findAll() {
-    return this.prisma.product.findMany({
-      where: {
-        status: 'ACTIVE',
-        deletedAt: null,
-        category: {
-          isActive: true,
+
+  async findAll(query: ProductQueryDto) {
+    const rows = await this.prisma.$queryRaw<CatalogueRow[]>(
+      buildCatalogueQuery(query),
+    );
+
+    const total = rows.length > 0 ? Number(rows[0].total) : 0;
+
+    if (rows.length === 0) {
+      return {
+        items: [],
+        meta: {
+          total,
+          page: query.page,
+          limit: query.limit,
+          totalPages: 0,
         },
+      };
+    }
+
+    const productIds = rows.map((row) => row.id);
+    const variantIds = rows.flatMap((row) => row.variant_ids);
+
+    const products = await this.prisma.product.findMany({
+      where: {
+        id: { in: productIds },
       },
       include: {
         category: true,
-      },
-      orderBy: {
-        createdAt: 'desc',
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        variants: {
+          where: {
+            id: { in: variantIds },
+            isActive: true,
+          },
+          include: {
+            inventory: true,
+          },
+          orderBy: [{ price: 'asc' }, { id: 'asc' }],
+        },
+        reviews: {
+          where: {
+            status: 'APPROVED',
+          },
+          select: {
+            rating: true,
+          },
+        },
       },
     });
+
+    const productsById = new Map(
+      products.map((product) => [product.id, product]),
+    );
+
+    const items = rows.flatMap((row) => {
+      const product = productsById.get(row.id);
+
+      if (!product) {
+        return [];
+      }
+
+      const ratings = product.reviews.map((review) => review.rating);
+
+      const averageRating =
+        ratings.length > 0
+          ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length
+          : null;
+
+      return [
+        {
+          ...product,
+          ratingSummary: {
+            average: averageRating,
+            count: ratings.length,
+          },
+        },
+      ];
+    });
+
+    return {
+      items,
+      meta: {
+        total,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
   }
 
   // Get product by ID
