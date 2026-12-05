@@ -31,6 +31,7 @@ describe('ProductsService', () => {
       updateMany: vi.fn(),
       delete: vi.fn(),
     },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   };
 
@@ -63,6 +64,162 @@ describe('ProductsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('findAll', () => {
+    const query = {
+      page: 1,
+      limit: 12,
+      sortBy: 'createdAt' as const,
+      sortOrder: 'desc' as const,
+    };
+
+    const catalogueRows = [
+      {
+        id: 'product-1',
+        name: 'Premium T-Shirt',
+        created_at: new Date('2026-12-01T10:00:00.000Z'),
+        min_price: '999.00',
+        variant_ids: ['variant-1'],
+        total: 1n,
+      },
+    ];
+
+    const hydratedProducts = [
+      {
+        id: 'product-1',
+        name: 'Premium T-Shirt',
+        category: { id: 'category-1', name: 'Clothing' },
+        images: [],
+        variants: [
+          {
+            id: 'variant-1',
+            price: '999.00',
+            isActive: true,
+            inventory: {
+              quantity: 10,
+              reservedQuantity: 2,
+            },
+          },
+        ],
+        reviews: [{ rating: 5 }, { rating: 4 }],
+      },
+    ];
+
+    beforeEach(() => {
+      mockPrismaService.$queryRaw.mockResolvedValue(catalogueRows);
+      mockPrismaService.product.findMany.mockResolvedValue(hydratedProducts);
+    });
+
+    it('should return paginated catalogue products with metadata', async () => {
+      await expect(service.findAll(query)).resolves.toMatchObject({
+        items: [
+          {
+            id: 'product-1',
+            name: 'Premium T-Shirt',
+            ratingSummary: {
+              average: 4.5,
+              count: 2,
+            },
+          },
+        ],
+        meta: {
+          total: 1,
+          page: 1,
+          limit: 12,
+          totalPages: 1,
+        },
+      });
+
+      expect(mockPrismaService.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(mockPrismaService.product.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('should return an empty result without hydrating products', async () => {
+      mockPrismaService.$queryRaw.mockResolvedValue([]);
+
+      await expect(service.findAll(query)).resolves.toEqual({
+        items: [],
+        meta: {
+          total: 0,
+          page: 1,
+          limit: 12,
+          totalPages: 0,
+        },
+      });
+
+      expect(mockPrismaService.product.findMany).not.toHaveBeenCalled();
+    });
+
+    it('should convert PostgreSQL bigint total into a number', async () => {
+      mockPrismaService.$queryRaw.mockResolvedValue([
+        {
+          ...catalogueRows[0],
+          total: 25n,
+        },
+      ]);
+
+      mockPrismaService.product.findMany.mockResolvedValue(hydratedProducts);
+
+      const result = await service.findAll(query);
+
+      expect(result.meta.total).toBe(25);
+      expect(result.meta.totalPages).toBe(3);
+    });
+
+    it('should preserve PostgreSQL product ordering', async () => {
+      mockPrismaService.$queryRaw.mockResolvedValue([
+        {
+          ...catalogueRows[0],
+          id: 'product-2',
+          total: 2n,
+        },
+        {
+          ...catalogueRows[0],
+          id: 'product-1',
+          total: 2n,
+        },
+      ]);
+
+      mockPrismaService.product.findMany.mockResolvedValue([
+        { ...hydratedProducts[0], id: 'product-1' },
+        { ...hydratedProducts[0], id: 'product-2' },
+      ]);
+
+      const result = await service.findAll(query);
+
+      expect(result.items.map((item) => item.id)).toEqual([
+        'product-2',
+        'product-1',
+      ]);
+    });
+
+    it('should fetch only selected active variants', async () => {
+      await service.findAll(query);
+
+      expect(mockPrismaService.product.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: { in: ['product-1'] },
+          },
+          include: expect.objectContaining({
+            variants: expect.objectContaining({
+              where: {
+                id: { in: ['variant-1'] },
+                isActive: true,
+              },
+              include: {
+                inventory: true,
+              },
+            }),
+            reviews: {
+              where: { status: 'APPROVED' },
+              select: { rating: true },
+            },
+          }),
+        }),
+      );
+    });
   });
 
   describe('findAllForAdmin', () => {

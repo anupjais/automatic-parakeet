@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
                 hostname: "res.cloudinary.com",
                 pathname: "/**",
             },
+            {
+                protocol: "https",
+                hostname: "static.vecteezy.com",
+                pathname: "/**",
+            },
         ],
     },
 

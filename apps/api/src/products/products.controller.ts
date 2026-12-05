@@ -36,7 +36,7 @@ import { UpdateProductVariantStatusDto } from './dto/update-product-variant-stat
 import { CreateProductImageDto } from './dto/create-product-image.dto.js';
 import { UpdateProductImageDto } from './dto/update-product-image.dto.js';
 import { ReplaceProductImageDto } from './dto/replace-product-image.dto.js';
-
+import { ProductQueryDto } from './dto/product-query.dto.js';
 @ApiTags('Products')
 @Controller('products')
 export class ProductsController {
@@ -52,9 +52,8 @@ export class ProductsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get all active products' })
-  findAll() {
-    return this.productsService.findAll();
+  findAll(@Query() query: ProductQueryDto) {
+    return this.productsService.findAll(query);
   }
 
   @Get('slug/:slug')
@@ -283,7 +282,7 @@ export class ProductsController {
   archiveProduct(@Param('id', ParseUUIDPipe) id: string) {
     return this.productsService.archiveProduct(id);
   }
-  
+
   @Patch(':id/restore-archive')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
