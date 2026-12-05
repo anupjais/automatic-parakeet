@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AdminProductImage } from "@/types/admin";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 
 interface ProductImagesManagerProps {
     productId: string;
@@ -41,8 +42,6 @@ export function ProductImagesManager({
     const router = useRouter();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const [localImages, setLocalImages] = useState<AdminProductImage[]>(images);
-
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [saving, setSaving] = useState(false);
@@ -58,25 +57,18 @@ export function ProductImagesManager({
     const [previewUrl, setPreviewUrl] = useState("");
 
     useEffect(() => {
-        setLocalImages(images);
-    }, [images]);
-
-    useEffect(() => {
-        if (!selectedFile) {
-            setPreviewUrl("");
-            return;
-        }
-
-        const objectUrl = URL.createObjectURL(selectedFile);
-        setPreviewUrl(objectUrl);
-
-        return () => URL.revokeObjectURL(objectUrl);
-    }, [selectedFile]);
+        return () => {
+            if (previewUrl) {
+                URL.revokeObjectURL(previewUrl);
+            }
+        };
+    }, [previewUrl]);
 
     function openCreateForm() {
         setEditingImage(null);
         setForm(INITIAL_FORM);
         setSelectedFile(null);
+        setPreviewUrl("");
         setError("");
         setSuccess("");
         setShowForm(true);
@@ -90,8 +82,8 @@ export function ProductImagesManager({
             sortOrder: String(image.sortOrder),
             isPrimary: image.isPrimary,
         });
-
         setSelectedFile(null);
+        setPreviewUrl("");
         setError("");
         setSuccess("");
         setShowForm(true);
@@ -102,7 +94,7 @@ export function ProductImagesManager({
         setEditingImage(null);
         setForm(INITIAL_FORM);
         setSelectedFile(null);
-
+        setPreviewUrl("");
         if (fileInputRef.current) {
             fileInputRef.current.value = "";
         }
@@ -123,13 +115,17 @@ export function ProductImagesManager({
 
         if (!file) {
             setSelectedFile(null);
+            setPreviewUrl("");
             return;
         }
 
         if (!ALLOWED_TYPES.includes(file.type)) {
-            setError("Only JPG, PNG and WebP images are allowed.");
+            setError(
+                "Only JPEG, PNG, WebP, AVIF, GIF and TIFF images are allowed.",
+            );
             event.target.value = "";
             setSelectedFile(null);
+            setPreviewUrl("");
             return;
         }
 
@@ -141,47 +137,7 @@ export function ProductImagesManager({
         }
 
         setSelectedFile(file);
-    }
-
-    async function uploadSelectedImage(): Promise<string> {
-        if (!selectedFile) {
-            throw new Error("Please select an image.");
-        }
-
-        const formData = new FormData();
-        formData.append("file", selectedFile);
-
-        setUploading(true);
-
-        try {
-            const response = await fetch("/api/v1/admin/uploads/images", {
-                method: "POST",
-                credentials: "same-origin",
-                body: formData,
-            });
-
-            const result = await response.json();
-
-            if (response.status === 401 || response.status === 403) {
-                router.push("/login");
-                throw new Error("Authentication required.");
-            }
-
-            if (!response.ok) {
-                throw new Error(result.message ?? "Unable to upload image.");
-            }
-
-            if (
-                typeof result.imageUrl !== "string" ||
-                !result.imageUrl.startsWith("https://")
-            ) {
-                throw new Error("Invalid image upload response.");
-            }
-
-            return result.imageUrl;
-        } finally {
-            setUploading(false);
-        }
+        setPreviewUrl(URL.createObjectURL(file));
     }
 
     async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -289,23 +245,6 @@ export function ProductImagesManager({
                 );
             }
 
-            const savedImage = result as AdminProductImage;
-
-            setLocalImages((current) => {
-                const updated = editingImage
-                    ? current.map((image) =>
-                          image.id === savedImage.id ? savedImage : image,
-                      )
-                    : [...current, savedImage];
-
-                return savedImage.isPrimary
-                    ? updated.map((image) => ({
-                          ...image,
-                          isPrimary: image.id === savedImage.id,
-                      }))
-                    : updated;
-            });
-
             setSuccess(
                 editingImage
                     ? "Product image updated successfully."
@@ -357,10 +296,6 @@ export function ProductImagesManager({
                     result.message ?? "Unable to delete product image.",
                 );
             }
-
-            setLocalImages((current) =>
-                current.filter((item) => item.id !== image.id),
-            );
 
             setSuccess("Product image deleted successfully.");
             onImagesChanged();
@@ -469,11 +404,18 @@ export function ProductImagesManager({
                         )}
 
                         {(previewUrl || (editingImage && !selectedFile)) && (
-                            <div className="flex justify-center rounded-lg border border-slate-200 bg-slate-50 p-3">
-                                <img
-                                    src={previewUrl || editingImage?.imageUrl}
+                            <div className="relative h-44 w-full">
+                                <Image
+                                    src={
+                                        previewUrl ||
+                                        editingImage?.imageUrl ||
+                                        ""
+                                    }
                                     alt="Selected product preview"
-                                    className="h-44 w-full object-contain"
+                                    fill
+                                    unoptimized={previewUrl.startsWith("blob:")}
+                                    sizes="(max-width: 768px) 100vw, 448px"
+                                    className="object-contain"
                                 />
                             </div>
                         )}
@@ -560,7 +502,7 @@ export function ProductImagesManager({
                 </form>
             )}
 
-            {localImages.length === 0 ? (
+            {images.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
                     <p className="font-medium text-slate-700">
                         No product images yet
@@ -572,16 +514,18 @@ export function ProductImagesManager({
                 </div>
             ) : (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {localImages.map((image) => (
+                    {images.map((image) => (
                         <article
                             key={image.id}
                             className="overflow-hidden rounded-xl border border-slate-200 bg-white"
                         >
                             <div className="relative flex aspect-square items-center justify-center bg-slate-100 p-3">
-                                <img
+                                <Image
                                     src={image.imageUrl}
                                     alt={image.altText ?? "Product image"}
-                                    className="h-full w-full object-contain"
+                                    fill
+                                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                                    className="object-contain"
                                     loading="lazy"
                                 />
 

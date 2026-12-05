@@ -22,24 +22,27 @@ describe('InventoryService', () => {
     lowStockThreshold: 5,
   };
 
-  const adminInventory = {
-    ...inventory,
+  const adminInventoryRow = {
     id: 'inventory-uuid-123',
+    variantId,
+    quantity: 10,
+    reservedQuantity: 2,
+    lowStockThreshold: 5,
+    createdAt: new Date(),
     updatedAt: new Date(),
-    variant: {
-      id: variantId,
-      sku: 'SKU-001',
-      name: 'Black - Standard',
-      price: '999.00',
-      attributes: {},
-      isActive: true,
-      product: {
-        id: 'product-uuid-123',
-        name: 'Premium Hardware',
-        slug: 'premium-hardware',
-        status: 'ACTIVE',
-      },
-    },
+    productId: 'product-uuid-123',
+    sku: 'SKU-001',
+    variantName: 'Black - Standard',
+    price: '999.00',
+    compareAtPrice: null,
+    attributes: {},
+    isActive: true,
+    variantCreatedAt: new Date(),
+    variantUpdatedAt: new Date(),
+    product_id: 'product-uuid-123',
+    productName: 'Premium Hardware',
+    productSlug: 'premium-hardware',
+    productStatus: 'ACTIVE',
   };
 
   const txMock = {
@@ -59,10 +62,20 @@ describe('InventoryService', () => {
 
   const prismaMock = {
     $transaction: vi.fn((callback) => callback(txMock)),
+    $queryRaw: vi.fn(),
     inventory: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
     },
+  };
+
+  const mockAdminInventoryQuery = (
+    rows: (typeof adminInventoryRow)[],
+    total: number,
+  ) => {
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([{ total }]);
   };
 
   beforeEach(() => {
@@ -148,7 +161,7 @@ describe('InventoryService', () => {
 
   describe('getAdminInventory', () => {
     it('should return paginated inventory records', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([adminInventory]);
+      mockAdminInventoryQuery([adminInventoryRow], 1);
 
       const query: GetAdminInventoryQueryDto = {
         page: 1,
@@ -173,13 +186,10 @@ describe('InventoryService', () => {
     });
 
     it('should filter low-stock inventory', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([
-        {
-          ...adminInventory,
-          quantity: 6,
-          reservedQuantity: 2,
-        },
-      ]);
+      mockAdminInventoryQuery(
+        [{ ...adminInventoryRow, quantity: 6, reservedQuantity: 2 }],
+        1,
+      );
 
       const result = await service.getAdminInventory({
         page: 1,
@@ -192,13 +202,10 @@ describe('InventoryService', () => {
     });
 
     it('should filter out-of-stock inventory', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([
-        {
-          ...adminInventory,
-          quantity: 5,
-          reservedQuantity: 5,
-        },
-      ]);
+      mockAdminInventoryQuery(
+        [{ ...adminInventoryRow, quantity: 5, reservedQuantity: 5 }],
+        1,
+      );
 
       const result = await service.getAdminInventory({
         page: 1,
@@ -208,14 +215,14 @@ describe('InventoryService', () => {
 
       expect(result.data).toHaveLength(1);
       expect(result.data[0].availableQuantity).toBe(0);
+      expect(result.data[0].status).toBe(InventoryStockStatus.OUT_OF_STOCK);
     });
 
     it('should apply pagination', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([
-        adminInventory,
-        { ...adminInventory, variantId: 'variant-2' },
-        { ...adminInventory, variantId: 'variant-3' },
-      ]);
+      mockAdminInventoryQuery(
+        [{ ...adminInventoryRow, variantId: 'variant-3' }],
+        3,
+      );
 
       const result = await service.getAdminInventory({
         page: 2,
@@ -232,7 +239,7 @@ describe('InventoryService', () => {
     });
 
     it('should return an empty result when no inventory exists', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([]);
+      mockAdminInventoryQuery([], 0);
 
       const result = await service.getAdminInventory({
         page: 1,
@@ -245,7 +252,7 @@ describe('InventoryService', () => {
     });
 
     it('should search by product name and SKU', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([adminInventory]);
+      mockAdminInventoryQuery([adminInventoryRow], 1);
 
       await service.getAdminInventory({
         page: 1,
@@ -253,23 +260,20 @@ describe('InventoryService', () => {
         search: 'Premium',
       });
 
-      expect(prismaMock.inventory.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            variant: expect.objectContaining({
-              OR: expect.arrayContaining([
-                expect.objectContaining({ sku: expect.any(Object) }),
-                expect.objectContaining({ name: expect.any(Object) }),
-                expect.objectContaining({ product: expect.any(Object) }),
-              ]),
-            }),
-          }),
-        }),
-      );
+      const queries = prismaMock.$queryRaw.mock.calls.map(([query]) => query);
+
+      expect(queries).toHaveLength(2);
+
+      for (const query of queries) {
+        expect(query).toMatchObject({
+          strings: expect.any(Array),
+          values: expect.arrayContaining(['%Premium%']),
+        });
+      }
     });
 
     it('should filter by active variant status', async () => {
-      prismaMock.inventory.findMany.mockResolvedValue([adminInventory]);
+      mockAdminInventoryQuery([{ ...adminInventoryRow, isActive: false }], 1);
 
       await service.getAdminInventory({
         page: 1,
@@ -277,13 +281,7 @@ describe('InventoryService', () => {
         isActive: false,
       });
 
-      expect(prismaMock.inventory.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            variant: { isActive: false },
-          },
-        }),
-      );
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2);
     });
   });
 

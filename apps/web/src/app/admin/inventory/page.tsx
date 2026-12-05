@@ -31,57 +31,101 @@ export default function AdminInventoryPage() {
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [actionError, setActionError] = useState<string | null>(null);
+    const [debouncedSearch, setDebouncedSearch] = useState(search);
 
-    const loadInventory = useCallback(async () => {
+    useEffect(() => {
+        const timeout = setTimeout(() => {
+            setDebouncedSearch(search.trim());
+        }, 300);
+
+        return () => clearTimeout(timeout);
+    }, [search]);
+
+    const fetchInventory = useCallback(async () => {
+        const params = new URLSearchParams({
+            page: String(page),
+            limit: "20",
+        });
+
+        if (debouncedSearch) {
+            params.set("search", debouncedSearch);
+        }
+
+        if (stockStatus) {
+            params.set("stockStatus", stockStatus);
+        }
+
+        const [inventoryResponse, summaryResponse] = await Promise.all([
+            fetch(`/api/v1/admin/inventory?${params.toString()}`, {
+                credentials: "same-origin",
+                cache: "no-store",
+            }),
+            fetch("/api/v1/admin/inventory/summary", {
+                credentials: "same-origin",
+                cache: "no-store",
+            }),
+        ]);
+
+        if (
+            inventoryResponse.status === 401 ||
+            inventoryResponse.status === 403 ||
+            summaryResponse.status === 401 ||
+            summaryResponse.status === 403
+        ) {
+            window.location.replace("/login");
+            throw new Error("Authentication required.");
+        }
+
+        if (!inventoryResponse.ok || !summaryResponse.ok) {
+            throw new Error("Unable to load inventory data.");
+        }
+
+        const inventoryData: AdminInventoryResponse =
+            await inventoryResponse.json();
+
+        const summaryData: AdminInventorySummary = await summaryResponse.json();
+
+        return { inventoryData, summaryData };
+    }, [page, debouncedSearch, stockStatus]);
+
+    useEffect(() => {
+        let ignore = false;
+
+        async function load() {
+            try {
+                const { inventoryData, summaryData } = await fetchInventory();
+
+                if (ignore) return;
+
+                setError(null);
+                setInventory(inventoryData.data);
+                setTotalPages(inventoryData.pagination.totalPages);
+                setSummary(summaryData);
+            } catch {
+                if (!ignore) {
+                    setError("Unable to load inventory. Please try again.");
+                }
+            } finally {
+                if (!ignore) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        void load();
+
+        return () => {
+            ignore = true;
+        };
+    }, [fetchInventory]);
+
+    async function loadInventory() {
         setLoading(true);
-        setError(null);
 
         try {
-            const params = new URLSearchParams({
-                page: String(page),
-                limit: "20",
-            });
+            const { inventoryData, summaryData } = await fetchInventory();
 
-            if (search.trim()) {
-                params.set("search", search.trim());
-            }
-
-            if (stockStatus) {
-                params.set("stockStatus", stockStatus);
-            }
-
-            const [inventoryResponse, summaryResponse] = await Promise.all([
-                fetch(`/api/v1/admin/inventory?${params.toString()}`, {
-                    credentials: "same-origin",
-                    cache: "no-store",
-                }),
-                fetch("/api/v1/admin/inventory/summary", {
-                    credentials: "same-origin",
-                    cache: "no-store",
-                }),
-            ]);
-
-            if (
-                inventoryResponse.status === 401 ||
-                inventoryResponse.status === 403 ||
-                summaryResponse.status === 401 ||
-                summaryResponse.status === 403
-            ) {
-                window.location.replace("/login");
-                return;
-            }
-
-            if (!inventoryResponse.ok || !summaryResponse.ok) {
-                throw new Error("Unable to load inventory data.");
-            }
-
-            const inventoryData: AdminInventoryResponse =
-                await inventoryResponse.json();
-
-            const summaryData: AdminInventorySummary =
-                await summaryResponse.json();
-
+            setError(null);
             setInventory(inventoryData.data);
             setTotalPages(inventoryData.pagination.totalPages);
             setSummary(summaryData);
@@ -90,16 +134,10 @@ export default function AdminInventoryPage() {
         } finally {
             setLoading(false);
         }
-    }, [page, search, stockStatus]);
-
-    useEffect(() => {
-        void loadInventory();
-    }, [loadInventory]);
+    }
 
     async function handleAdjustStock(payload: AdjustInventoryPayload) {
         if (!selectedItem) return;
-
-        setActionError(null);
 
         const response = await fetch(
             `/api/v1/admin/inventory/${selectedItem.variantId}/adjust`,
@@ -120,6 +158,7 @@ export default function AdminInventoryPage() {
         }
 
         setSelectedItem(null);
+        setLoading(true);
         await loadInventory();
     }
 
@@ -140,7 +179,10 @@ export default function AdminInventoryPage() {
                 {error}
                 <button
                     type="button"
-                    onClick={() => void loadInventory()}
+                    onClick={() => {
+                        setLoading(true);
+                        void loadInventory();
+                    }}
                     className="ml-3 font-semibold underline"
                 >
                     Retry
@@ -171,15 +213,6 @@ export default function AdminInventoryPage() {
                 </p>
             )}
 
-            {actionError && (
-                <p
-                    role="alert"
-                    className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700"
-                >
-                    {actionError}
-                </p>
-            )}
-
             <section className="space-y-5">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -196,6 +229,7 @@ export default function AdminInventoryPage() {
                             type="search"
                             value={search}
                             onChange={(event) => {
+                                setLoading(true);
                                 setSearch(event.target.value);
                                 setPage(1);
                             }}
@@ -206,6 +240,7 @@ export default function AdminInventoryPage() {
                         <select
                             value={stockStatus}
                             onChange={(event) => {
+                                setLoading(true);
                                 setStockStatus(
                                     event.target.value as
                                         | InventoryStockStatus
@@ -237,7 +272,10 @@ export default function AdminInventoryPage() {
                         <button
                             type="button"
                             disabled={page <= 1 || loading}
-                            onClick={() => setPage((current) => current - 1)}
+                            onClick={() => {
+                                setLoading(true);
+                                setPage((current) => current - 1);
+                            }}
                             className="rounded-lg border border-slate-200 px-4 py-2 text-sm disabled:opacity-40"
                         >
                             Previous
@@ -250,7 +288,10 @@ export default function AdminInventoryPage() {
                                 loading ||
                                 totalPages === 0
                             }
-                            onClick={() => setPage((current) => current + 1)}
+                            onClick={() => {
+                                setLoading(true);
+                                setPage((current) => current + 1);
+                            }}
                             className="rounded-lg border border-slate-200 px-4 py-2 text-sm disabled:opacity-40"
                         >
                             Next

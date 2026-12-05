@@ -64,7 +64,6 @@ export async function POST(
         const { variantId } = await params;
         const body = await request.json();
         const cookieStore = await cookies();
-        const queryString = new URL(request.url).search;
 
         let accessToken = cookieStore.get(getAccessTokenCookieName())?.value;
 
