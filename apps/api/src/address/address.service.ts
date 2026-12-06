@@ -20,10 +20,13 @@ export class AddressService {
     userId: string,
   ): Promise<void> {
     await tx.$queryRaw`
-    SELECT pg_advisory_xact_lock(
-      hashtextextended(${userId}, 0)
-    )
-  `;
+      SELECT 1
+      FROM (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${userId}, 0)
+        )
+      ) AS advisory_lock
+    `;
   }
 
   // Create customer address

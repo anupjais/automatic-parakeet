@@ -68,6 +68,21 @@ describe('JwtStrategy', () => {
     });
   });
 
+  it('should use the current database role instead of the JWT role', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      ...activeUser,
+      role: 'ADMIN',
+    });
+
+    const result = await strategy.validate({
+      sub: activeUser.id,
+      email: activeUser.email,
+      role: 'CUSTOMER',
+    });
+
+    expect(result.role).toBe('ADMIN');
+  });
+
   it('should reject a missing user', async () => {
     prismaMock.user.findUnique.mockResolvedValue(null);
 
@@ -95,6 +110,21 @@ describe('JwtStrategy', () => {
     ).rejects.toThrow(UnauthorizedException);
   });
 
+  it('should reject an inactive user', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      ...activeUser,
+      status: UserStatus.INACTIVE,
+    });
+
+    await expect(
+      strategy.validate({
+        sub: activeUser.id,
+        email: activeUser.email,
+        role: 'CUSTOMER',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
   it('should reject a payload without a subject', async () => {
     await expect(
       strategy.validate({
@@ -108,26 +138,26 @@ describe('JwtStrategy', () => {
   });
 
   it('should reject a non-string subject', async () => {
-  await expect(
-    strategy.validate({
-      sub: 123 as unknown as string,
-      email: activeUser.email,
-      role: 'CUSTOMER',
-    }),
-  ).rejects.toThrow(UnauthorizedException);
+    await expect(
+      strategy.validate({
+        sub: 123 as unknown as string,
+        email: activeUser.email,
+        role: 'CUSTOMER',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
 
-  expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
-});
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+  });
 
-it('should reject a whitespace-only subject', async () => {
-  await expect(
-    strategy.validate({
-      sub: '   ',
-      email: activeUser.email,
-      role: 'CUSTOMER',
-    }),
-  ).rejects.toThrow(UnauthorizedException);
+  it('should reject a whitespace-only subject', async () => {
+    await expect(
+      strategy.validate({
+        sub: '   ',
+        email: activeUser.email,
+        role: 'CUSTOMER',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
 
-  expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
-});
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+  });
 });
