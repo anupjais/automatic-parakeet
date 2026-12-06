@@ -62,6 +62,22 @@ describe('RolesGuard', () => {
     ]);
   });
 
+  it('should allow users matching any of the required roles', () => {
+    reflectorMock.getAllAndOverride.mockReturnValue([
+      UserRole.ADMIN,
+      UserRole.CUSTOMER,
+    ]);
+
+    const customer: AuthenticatedUser = {
+      ...authenticatedUser,
+      role: UserRole.CUSTOMER,
+    };
+
+    const context = createExecutionContext(customer);
+
+    expect(guard.canActivate(context)).toBe(true);
+  });
+
   it('should reject users without the required role', () => {
     reflectorMock.getAllAndOverride.mockReturnValue([UserRole.ADMIN]);
 

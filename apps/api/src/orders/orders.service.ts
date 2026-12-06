@@ -401,9 +401,12 @@ export class OrdersService {
     const result = await this.prisma.$transaction(async (tx) => {
       // Serialize concurrent updates to the same order.
       await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${orderId}, 2)
-      )
+      SELECT 1
+      FROM (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${orderId}, 2)
+        )
+      ) AS advisory_lock
     `;
 
       const order = await tx.order.findUnique({
@@ -620,9 +623,12 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       // Prevent concurrent cancellation requests.
       await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${orderId}, 2)
-      )
+      SELECT 1
+      FROM (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${orderId}, 2)
+        )
+      ) AS advisory_lock
     `;
 
       const order = await tx.order.findFirst({
@@ -687,9 +693,12 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       // Prevent concurrent return requests.
       await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${orderId}, 2)
-      )
+      SELECT 1
+      FROM (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${orderId}, 2)
+        )
+      ) AS advisory_lock
     `;
 
       // Verify order ownership.
@@ -741,9 +750,12 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       // Serialize concurrent return completions.
       await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${orderId}, 2)
-      )
+      SELECT 1
+      FROM (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${orderId}, 2)
+        )
+      ) AS advisory_lock
     `;
 
       const order = await tx.order.findUnique({
@@ -805,9 +817,12 @@ export class OrdersService {
     const result = await this.prisma.$transaction(async (tx) => {
       // Serialize concurrent updates to the same order.
       await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${orderId}, 2)
-      )
+      SELECT 1
+      FROM (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended(${orderId}, 2)
+        )
+      ) AS advisory_lock
     `;
 
       const order = await tx.order.findUnique({
