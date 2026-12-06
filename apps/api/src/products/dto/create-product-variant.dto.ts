@@ -47,7 +47,7 @@ export class CreateProductVariantDto {
   @ApiPropertyOptional({ example: '1399.00' })
   @IsOptional()
   @IsNumberString()
-  compareAtPrice?: string;
+  compareAtPrice?: string | null;
 
   @ApiPropertyOptional({
     example: { storage: '256GB', color: 'Black' },

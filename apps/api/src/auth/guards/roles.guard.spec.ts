@@ -42,6 +42,14 @@ describe('RolesGuard', () => {
     expect(guard.canActivate(context)).toBe(true);
   });
 
+  it('should allow access when the required roles array is empty', () => {
+    reflectorMock.getAllAndOverride.mockReturnValue([]);
+
+    const context = createExecutionContext(authenticatedUser);
+
+    expect(guard.canActivate(context)).toBe(true);
+  });
+
   it('should allow users with the required role', () => {
     reflectorMock.getAllAndOverride.mockReturnValue([UserRole.ADMIN]);
 

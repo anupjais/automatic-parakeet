@@ -9,10 +9,8 @@ export default defineConfig({
     globals: true,
     root: './',
 
-    // Unit tests only
     include: ['src/**/*.spec.ts'],
 
-    // Explicitly exclude other test suites
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
@@ -20,5 +18,10 @@ export default defineConfig({
       '**/*.e2e-spec.ts',
       '**/*.integration.spec.ts',
     ],
+
+    coverage: {
+      provider: 'v8',
+      exclude: ['**/node_modules/**', '**/dist/**', 'src/auth/dto/**'],
+    },
   },
 });

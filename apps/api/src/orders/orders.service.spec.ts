@@ -64,6 +64,7 @@ describe('OrdersService', () => {
   const prismaMock = {
     $transaction: vi.fn(),
     order: {
+      findFirst: vi.fn(),
       findMany: vi.fn(),
       count: vi.fn(),
     },
@@ -262,6 +263,57 @@ describe('OrdersService', () => {
         createdOrder,
       );
     });
+
+    it('should throw NotFoundException when the shipping address does not exist', async () => {
+      txMock.address.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.createOrder(userId, {
+          addressId: 'address-123',
+        } as CreateOrderDto),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(txMock.cart.findUnique).not.toHaveBeenCalled();
+      expect(txMock.order.create).not.toHaveBeenCalled();
+    });
+
+    it('should reject order creation when a cart product is inactive', async () => {
+      txMock.address.findFirst.mockResolvedValue({
+        id: 'address-123',
+        userId,
+      });
+
+      txMock.cart.findUnique.mockResolvedValue({
+        id: 'cart-123',
+        items: [
+          {
+            variantId,
+            quantity: 2,
+            variant: {
+              isActive: false,
+              price: new Prisma.Decimal(1000),
+              name: 'Medium',
+              sku: 'SKU-001',
+              product: {
+                name: 'Test Product',
+                status: ProductStatus.ACTIVE,
+                deletedAt: null,
+                category: { isActive: true },
+              },
+            },
+          },
+        ],
+      });
+
+      await expect(
+        service.createOrder(userId, {
+          addressId: 'address-123',
+        } as CreateOrderDto),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(inventoryServiceMock.reserveStock).not.toHaveBeenCalled();
+      expect(txMock.order.create).not.toHaveBeenCalled();
+    });
   });
 
   // Order history pagination
@@ -444,6 +496,45 @@ describe('OrdersService', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it('should keep the order shipped when shipment notification fails', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.PROCESSING,
+      fulfillmentStatus: FulfillmentStatus.PROCESSING,
+      shippedAt: null,
+    });
+
+    txMock.orderItem.findMany.mockResolvedValue([{ variantId, quantity: 2 }]);
+
+    inventoryServiceMock.deductReservedStock.mockResolvedValue(undefined);
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+      shippedAt: new Date(),
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+    txMock.user.findUnique.mockResolvedValue({
+      email: 'customer@example.com',
+    });
+
+    emailServiceMock.sendShipmentNotificationEmail.mockRejectedValueOnce(
+      new Error('Resend delivery failed'),
+    );
+
+    const result = await service.updateOrderStatus(orderId, userId, {
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+    });
+
+    expect(result.status).toBe(OrderStatus.SHIPPED);
+    expect(
+      emailServiceMock.sendShipmentNotificationEmail,
+    ).toHaveBeenCalledTimes(1);
+  });
+
   describe('getAdminOrders', () => {
     const mockOrders = [
       {
@@ -598,6 +689,42 @@ describe('OrdersService', () => {
     });
   });
 
+  describe('getOrderById', () => {
+    it('should return an order belonging to the user', async () => {
+      const mockOrder = {
+        ...order,
+        items: [],
+        statusHistory: [],
+      };
+
+      prismaMock.order.findFirst.mockResolvedValue(mockOrder);
+
+      const result = await service.getOrderById(userId, orderId);
+
+      expect(result).toEqual(mockOrder);
+      expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: orderId,
+          userId,
+        },
+        include: {
+          items: true,
+          statusHistory: {
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+      });
+    });
+
+    it('should throw NotFoundException when the order does not belong to the user', async () => {
+      prismaMock.order.findFirst.mockResolvedValue(null);
+
+      await expect(service.getOrderById(userId, orderId)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   // Cancel order
 
   it('should cancel an eligible order and release reserved stock', async () => {
@@ -675,6 +802,113 @@ describe('OrdersService', () => {
     );
 
     expect(inventoryServiceMock.releaseReservedStock).not.toHaveBeenCalled();
+
+    expect(txMock.order.update).not.toHaveBeenCalled();
+  });
+
+  describe('updateOrderStatus validation', () => {
+    it('should throw NotFoundException when the order does not exist', async () => {
+      txMock.order.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateOrderStatus(orderId, userId, {
+          status: OrderStatus.CONFIRMED,
+        }),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject when neither status is provided', async () => {
+      txMock.order.findUnique.mockResolvedValue(order);
+
+      await expect(
+        service.updateOrderStatus(orderId, userId, {}),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject cancellation through the generic status endpoint', async () => {
+      txMock.order.findUnique.mockResolvedValue(order);
+
+      await expect(
+        service.updateOrderStatus(orderId, userId, {
+          status: OrderStatus.CANCELLED,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject RETURN_REQUESTED through the generic status endpoint', async () => {
+      txMock.order.findUnique.mockResolvedValue(order);
+
+      await expect(
+        service.updateOrderStatus(orderId, userId, {
+          fulfillmentStatus: FulfillmentStatus.RETURN_REQUESTED,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject RETURNED through the generic status endpoint', async () => {
+      txMock.order.findUnique.mockResolvedValue(order);
+
+      await expect(
+        service.updateOrderStatus(orderId, userId, {
+          fulfillmentStatus: FulfillmentStatus.RETURNED,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject shipping when both statuses are not provided together', async () => {
+      txMock.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PROCESSING,
+        fulfillmentStatus: FulfillmentStatus.PROCESSING,
+      });
+
+      await expect(
+        service.updateOrderStatus(orderId, userId, {
+          status: OrderStatus.SHIPPED,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txMock.order.update).not.toHaveBeenCalled();
+      expect(inventoryServiceMock.deductReservedStock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('should reject an invalid order status transition', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+    });
+
+    await expect(
+      service.updateOrderStatus(orderId, userId, {
+        status: OrderStatus.CONFIRMED,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(txMock.order.update).not.toHaveBeenCalled();
+  });
+
+  it('should reject an invalid fulfillment status transition', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      fulfillmentStatus: FulfillmentStatus.RETURNED,
+    });
+
+    await expect(
+      service.updateOrderStatus(orderId, userId, {
+        fulfillmentStatus: FulfillmentStatus.PROCESSING,
+      }),
+    ).rejects.toThrow(BadRequestException);
 
     expect(txMock.order.update).not.toHaveBeenCalled();
   });
@@ -824,6 +1058,61 @@ describe('OrdersService', () => {
     expect(txMock.orderStatusHistory.create).not.toHaveBeenCalled();
   });
 
+  it('should detect delivery transition when order is already delivered but fulfillment is still shipped', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+      deliveredAt: null,
+    });
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+      deliveredAt: new Date(),
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+    txMock.user.findUnique.mockResolvedValue({
+      email: 'customer@example.com',
+    });
+
+    const result = await service.updateOrderStatus(orderId, userId, {
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+    });
+
+    expect(result.status).toBe(OrderStatus.DELIVERED);
+    expect(
+      emailServiceMock.sendDeliveryNotificationEmail,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not send shipment notification when customer email is unavailable', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+    });
+
+    const updatedOrder = {
+      ...order,
+      status: OrderStatus.SHIPPED,
+      fulfillmentStatus: FulfillmentStatus.SHIPPED,
+    };
+
+    txMock.order.update.mockResolvedValue(updatedOrder);
+    txMock.user.findUnique.mockResolvedValue(null);
+
+    const result = await service.updateShipment(orderId, {});
+
+    expect(result).toEqual(updatedOrder);
+    expect(
+      emailServiceMock.sendShipmentNotificationEmail,
+    ).not.toHaveBeenCalled();
+  });
+
   // Return request
 
   it('should allow a user to request a return for a delivered order', async () => {
@@ -876,6 +1165,31 @@ describe('OrdersService', () => {
     ).rejects.toThrow(NotFoundException);
 
     expect(txMock.order.update).not.toHaveBeenCalled();
+  });
+
+  it('should use the default note when no return reason is provided', async () => {
+    txMock.order.findFirst.mockResolvedValue({
+      ...order,
+      status: OrderStatus.DELIVERED,
+      fulfillmentStatus: FulfillmentStatus.DELIVERED,
+    });
+
+    txMock.order.update.mockResolvedValue({
+      ...order,
+      fulfillmentStatus: FulfillmentStatus.RETURN_REQUESTED,
+    });
+
+    txMock.orderStatusHistory.create.mockResolvedValue({});
+
+    await service.requestReturn(userId, orderId, {});
+
+    expect(txMock.orderStatusHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          note: 'Return requested by customer',
+        }),
+      }),
+    );
   });
 
   describe('updateShipment', () => {
@@ -1042,6 +1356,18 @@ describe('OrdersService', () => {
 
     expect(inventoryServiceMock.restoreStock).not.toHaveBeenCalled();
 
+    expect(txMock.order.update).not.toHaveBeenCalled();
+  });
+
+  it('should throw NotFoundException when completing a return for a non-existent order', async () => {
+    txMock.order.findUnique.mockResolvedValue(null);
+
+    await expect(service.completeReturn(orderId, userId)).rejects.toThrow(
+      NotFoundException,
+    );
+
+    expect(txMock.orderItem.findMany).not.toHaveBeenCalled();
+    expect(inventoryServiceMock.restoreStock).not.toHaveBeenCalled();
     expect(txMock.order.update).not.toHaveBeenCalled();
   });
 });
