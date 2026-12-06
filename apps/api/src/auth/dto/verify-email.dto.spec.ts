@@ -48,7 +48,7 @@ describe('VerifyEmailDto', () => {
 
     it('should reject a non-string token', async () => {
       const errors = await validateDto({
-        token: '12345678901234567890',
+        token: 12345,
       });
       expect(errors.some((error) => error.property === 'token')).toBe(true);
     });

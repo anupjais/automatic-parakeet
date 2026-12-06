@@ -106,4 +106,28 @@ describe('JwtStrategy', () => {
 
     expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
+
+  it('should reject a non-string subject', async () => {
+  await expect(
+    strategy.validate({
+      sub: 123 as unknown as string,
+      email: activeUser.email,
+      role: 'CUSTOMER',
+    }),
+  ).rejects.toThrow(UnauthorizedException);
+
+  expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+});
+
+it('should reject a whitespace-only subject', async () => {
+  await expect(
+    strategy.validate({
+      sub: '   ',
+      email: activeUser.email,
+      role: 'CUSTOMER',
+    }),
+  ).rejects.toThrow(UnauthorizedException);
+
+  expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+});
 });

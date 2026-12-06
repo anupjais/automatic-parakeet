@@ -1,3 +1,5 @@
+import { JWT_AUDIENCE, JWT_ISSUER } from '../constants/jwt.constants.js';
+
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -21,11 +23,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
     });
   }
 
   async validate(payload: JwtPayload) {
-    if (!payload.sub) {
+    if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
       throw new UnauthorizedException('Invalid access token');
     }
 
