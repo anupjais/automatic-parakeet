@@ -369,6 +369,8 @@ describe('AuthService', () => {
       }),
     );
 
+    expect(jwtMock.signAsync).toHaveBeenCalledTimes(1);
+
     expect(jwtMock.signAsync).toHaveBeenCalledWith({
       sub: activeUser.id,
       email: activeUser.email,
@@ -568,7 +570,13 @@ describe('AuthService', () => {
       }),
     });
 
-    expect(jwtMock.signAsync).toHaveBeenCalled();
+    expect(jwtMock.signAsync).toHaveBeenCalledTimes(1);
+
+    expect(jwtMock.signAsync).toHaveBeenCalledWith({
+      sub: activeUser.id,
+      email: activeUser.email,
+      role: activeUser.role,
+    });
   });
 
   it('should revoke the session family when a refresh token is reused', async () => {

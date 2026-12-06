@@ -8,7 +8,7 @@ export function getRefreshCookieOptions(config: ConfigService) {
     httpOnly: true,
     secure,
     sameSite: 'strict' as const,
-    path: '/api/v1/auth',
+    path: secure ? '/' : '/api/v1/auth',
     maxAge: parseDurationMs(refreshTtl),
   };
 }
