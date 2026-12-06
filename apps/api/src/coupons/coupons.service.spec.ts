@@ -4,9 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { Prisma } from '../generated/prisma/client.js';
 import { CouponType } from '../generated/prisma/enums.js';
-import { PrismaService } from '../database/prisma.service.js';
 
+import { PrismaService } from '../database/prisma.service.js';
 import { CouponsService } from './coupons.service.js';
 
 describe('CouponsService', () => {
@@ -117,6 +118,54 @@ describe('CouponsService', () => {
 
       expect(prismaMock.coupon.create).not.toHaveBeenCalled();
     });
+
+    it('should convert Prisma P2002 error into ConflictException', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue(null);
+
+      const prismaError = new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed',
+        {
+          code: 'P2002',
+          clientVersion: '7.10.1',
+        },
+      );
+
+      prismaMock.coupon.create.mockRejectedValue(prismaError);
+
+      await expect(service.createCoupon(createDto)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
+    it('should rethrow unexpected database errors', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue(null);
+
+      const databaseError = new Error('Database connection failed');
+
+      prismaMock.coupon.create.mockRejectedValue(databaseError);
+
+      await expect(service.createCoupon(createDto)).rejects.toBe(databaseError);
+    });
+
+    it('should create a coupon with start and expiration dates', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue(null);
+      prismaMock.coupon.create.mockResolvedValue(coupon);
+
+      await service.createCoupon({
+        ...createDto,
+        startsAt: '2026-12-10T00:00:00.000Z',
+        expiresAt: '2026-12-31T00:00:00.000Z',
+      });
+
+      expect(prismaMock.coupon.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            startsAt: new Date('2026-12-10T00:00:00.000Z'),
+            expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+          }),
+        }),
+      );
+    });
   });
 
   // Get coupons
@@ -182,6 +231,75 @@ describe('CouponsService', () => {
       expect(result.pagination.total).toBe(0);
       expect(result.pagination.totalPages).toBe(0);
     });
+
+    it('should filter inactive coupons', async () => {
+      prismaMock.coupon.findMany.mockResolvedValue([]);
+      prismaMock.coupon.count.mockResolvedValue(0);
+
+      await service.getCoupons({
+        page: 1,
+        limit: 10,
+        isActive: false,
+      });
+
+      expect(prismaMock.coupon.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            isActive: false,
+          },
+        }),
+      );
+    });
+
+    it('should reject changing to FIXED when existing maximumDiscount remains', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue(coupon);
+
+      await expect(
+        service.updateCoupon(couponId, {
+          type: CouponType.FIXED,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(prismaMock.coupon.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject expiration date earlier than existing start date', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        startsAt: new Date('2026-12-10T00:00:00.000Z'),
+        expiresAt: new Date('2026-12-20T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.updateCoupon(couponId, {
+          expiresAt: '2026-12-01T00:00:00.000Z',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(prismaMock.coupon.update).not.toHaveBeenCalled();
+    });
+
+    it('should trim whitespace from search input', async () => {
+      prismaMock.coupon.findMany.mockResolvedValue([coupon]);
+      prismaMock.coupon.count.mockResolvedValue(1);
+
+      await service.getCoupons({
+        page: 1,
+        limit: 10,
+        search: '  SAVE20  ',
+      });
+
+      expect(prismaMock.coupon.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            code: {
+              contains: 'SAVE20',
+              mode: 'insensitive',
+            },
+          },
+        }),
+      );
+    });
   });
 
   // Update coupon
@@ -231,6 +349,154 @@ describe('CouponsService', () => {
         service.updateCoupon(couponId, { value: 0 }),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('should leave maximumDiscount undefined when existing coupon has none', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        maximumDiscount: null,
+      });
+
+      prismaMock.coupon.update.mockResolvedValue({
+        ...coupon,
+        maximumDiscount: null,
+      });
+
+      await service.updateCoupon(couponId, {
+        value: 25,
+      });
+
+      expect(prismaMock.coupon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            maximumDiscount: undefined,
+          }),
+        }),
+      );
+    });
+
+    it('should preserve existing maximumDiscount when DTO omits it', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        maximumDiscount: { toString: () => '200' },
+      });
+
+      prismaMock.coupon.update.mockResolvedValue(coupon);
+
+      await service.updateCoupon(couponId, {
+        value: 25,
+      });
+
+      expect(prismaMock.coupon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            maximumDiscount: undefined,
+          }),
+        }),
+      );
+    });
+
+    it('should allow FIXED coupon without maximumDiscount', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        type: CouponType.PERCENTAGE,
+        maximumDiscount: null,
+      });
+
+      prismaMock.coupon.update.mockResolvedValue({
+        ...coupon,
+        type: CouponType.FIXED,
+        value: 100,
+        maximumDiscount: null,
+      });
+
+      await expect(
+        service.updateCoupon(couponId, {
+          type: CouponType.FIXED,
+          value: 100,
+        }),
+      ).resolves.toMatchObject({
+        type: CouponType.FIXED,
+        value: 100,
+      });
+    });
+
+    it('should preserve existing dates when date fields are omitted', async () => {
+      const startsAt = new Date('2026-12-10T00:00:00.000Z');
+      const expiresAt = new Date('2026-12-31T00:00:00.000Z');
+
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        startsAt,
+        expiresAt,
+      });
+
+      prismaMock.coupon.update.mockResolvedValue(coupon);
+
+      await service.updateCoupon(couponId, {
+        value: 25,
+      });
+
+      expect(prismaMock.coupon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            startsAt: undefined,
+            expiresAt: undefined,
+          }),
+        }),
+      );
+    });
+
+    it('should update maximumDiscount when explicitly provided', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        maximumDiscount: 200,
+      });
+
+      prismaMock.coupon.update.mockResolvedValue({
+        ...coupon,
+        maximumDiscount: 300,
+      });
+
+      await service.updateCoupon(couponId, {
+        value: 25,
+        maximumDiscount: 300,
+      });
+
+      expect(prismaMock.coupon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            maximumDiscount: 300,
+          }),
+        }),
+      );
+    });
+
+    it('should update startsAt and expiresAt when explicitly provided', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        ...coupon,
+        startsAt: null,
+        expiresAt: null,
+      });
+
+      prismaMock.coupon.update.mockResolvedValue(coupon);
+
+      const startsAt = '2026-12-10T00:00:00.000Z';
+      const expiresAt = '2026-12-31T00:00:00.000Z';
+
+      await service.updateCoupon(couponId, {
+        startsAt,
+        expiresAt,
+      });
+
+      expect(prismaMock.coupon.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            startsAt: new Date(startsAt),
+            expiresAt: new Date(expiresAt),
+          }),
+        }),
+      );
+    });
   });
 
   // Update coupon status
@@ -266,6 +532,30 @@ describe('CouponsService', () => {
           isActive: false,
         }),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should activate an inactive coupon', async () => {
+      prismaMock.coupon.findUnique.mockResolvedValue({
+        id: couponId,
+      });
+
+      prismaMock.coupon.update.mockResolvedValue({
+        ...coupon,
+        isActive: true,
+      });
+
+      await expect(
+        service.updateCouponStatus(couponId, {
+          isActive: true,
+        }),
+      ).resolves.toMatchObject({
+        isActive: true,
+      });
+
+      expect(prismaMock.coupon.update).toHaveBeenCalledWith({
+        where: { id: couponId },
+        data: { isActive: true },
+      });
     });
   });
 });

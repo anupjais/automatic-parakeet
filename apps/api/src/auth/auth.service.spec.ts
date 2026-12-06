@@ -1,4 +1,8 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  UnauthorizedException,
+  ConflictException,
+} from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 
@@ -69,6 +73,7 @@ describe('AuthService', () => {
     },
     refreshSession: {
       updateMany: vi.fn(),
+      create: vi.fn(),
     },
   };
 
@@ -298,6 +303,20 @@ describe('AuthService', () => {
     expect(txMock.user.update).not.toHaveBeenCalled();
   });
 
+  it('should reject passwords exceeding 72 bytes', async () => {
+    await expect(
+      service.register({
+        name: 'Test Customer',
+        email: 'customer@example.com',
+        password: 'a'.repeat(73),
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(emailMock.sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
   // Login restrictions
 
   it('should reject login when the email is not verified', async () => {
@@ -319,6 +338,109 @@ describe('AuthService', () => {
 
     expect(prismaMock.refreshSession.updateMany).not.toHaveBeenCalled();
     expect(jwtMock.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('should log in an active user with a verified email', async () => {
+    const password = 'TestPassword@123';
+    const passwordHash = await bcrypt.hash(password, 4);
+
+    prismaMock.user.findUnique.mockResolvedValue({
+      ...activeUser,
+      passwordHash,
+    });
+
+    prismaMock.refreshSession.create.mockResolvedValue({});
+
+    const result = await service.login({
+      email: ' CUSTOMER@EXAMPLE.COM ',
+      password,
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        accessToken: 'new-access-token',
+        refreshToken: expect.any(String),
+        tokenType: 'Bearer',
+        expiresIn: 900,
+        user: expect.objectContaining({
+          id: activeUser.id,
+          email: activeUser.email,
+        }),
+      }),
+    );
+
+    expect(jwtMock.signAsync).toHaveBeenCalledWith({
+      sub: activeUser.id,
+      email: activeUser.email,
+      role: activeUser.role,
+    });
+
+    expect(prismaMock.refreshSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: activeUser.id,
+        tokenHash: expect.any(String),
+        sessionFamilyId: expect.any(String),
+        expiresAt: expect.any(Date),
+      }),
+    });
+  });
+
+  it('should reject login when the user does not exist', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.login({
+        email: 'unknown@example.com',
+        password: 'TestPassword@123',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(jwtMock.signAsync).not.toHaveBeenCalled();
+    expect(prismaMock.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject login when the password is incorrect', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      ...activeUser,
+      passwordHash: await bcrypt.hash('DifferentPassword@123', 4),
+    });
+
+    await expect(
+      service.login({
+        email: activeUser.email,
+        password: 'TestPassword@123',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(jwtMock.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('should reject login for an inactive user', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      ...activeUser,
+      status: UserStatus.INACTIVE,
+      passwordHash: await bcrypt.hash('TestPassword@123', 4),
+    });
+
+    await expect(
+      service.login({
+        email: activeUser.email,
+        password: 'TestPassword@123',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(jwtMock.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('should reject login passwords exceeding 72 bytes', async () => {
+    await expect(
+      service.login({
+        email: activeUser.email,
+        password: 'a'.repeat(73),
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
 
   // Resend verification
@@ -550,6 +672,66 @@ describe('AuthService', () => {
     });
   });
 
+  it('should reject an empty refresh token', async () => {
+    await expect(service.refresh('')).rejects.toThrow(UnauthorizedException);
+
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('should reject an unknown refresh token', async () => {
+    txMock.refreshSession.findUnique.mockResolvedValue(null);
+
+    await expect(service.refresh('unknown-refresh-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
+
+    expect(txMock.refreshSession.create).not.toHaveBeenCalled();
+    expect(jwtMock.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('should revoke the session family when another request wins the refresh race', async () => {
+    txMock.refreshSession.findUnique.mockResolvedValue({
+      ...session,
+      revokedAt: null,
+    });
+
+    txMock.refreshSession.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    await expect(service.refresh('old-refresh-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
+
+    expect(txMock.refreshSession.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          sessionFamilyId: session.sessionFamilyId,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: expect.any(Date),
+        },
+      }),
+    );
+
+    expect(txMock.refreshSession.create).not.toHaveBeenCalled();
+    expect(jwtMock.signAsync).not.toHaveBeenCalled();
+  });
+
+  // Logout test
+
+  it('should log out successfully when no refresh token is provided', async () => {
+    const result = await service.logout(undefined);
+
+    expect(result).toEqual({
+      message: 'Logged out successfully',
+    });
+
+    expect(prismaMock.refreshSession.updateMany).not.toHaveBeenCalled();
+  });
+
   describe('forgotPassword', () => {
     it('should create a reset token and send a reset email', async () => {
       prismaMock.user.findUnique.mockResolvedValue(activeUser);
@@ -705,6 +887,20 @@ describe('AuthService', () => {
       ).rejects.toThrow();
 
       expect(txMock.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject password reset when token is missing', async () => {
+      await expect(
+        service.resetPassword('', 'NewSecurePassword123!'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject passwords exceeding 72 bytes', async () => {
+      await expect(
+        service.resetPassword('valid-reset-token', 'a'.repeat(73)),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
   });
 });

@@ -92,4 +92,43 @@ describe('ProductQueryDto', () => {
 
     expect(errors.some((error) => error.property === 'sortBy')).toBe(true);
   });
+
+  describe('search transformation', () => {
+    it('should trim whitespace from a search string', async () => {
+      const { dto, errors } = await transformAndValidate({
+        search: '  laptop  ',
+      });
+
+      expect(errors).toHaveLength(0);
+      expect(dto.search).toBe('laptop');
+    });
+
+    it('should preserve non-string search values during transformation', async () => {
+      const { errors } = await transformAndValidate({
+        search: 123,
+      });
+
+      expect(errors.some((error) => error.property === 'search')).toBe(true);
+    });
+  });
+
+  describe('page transformation', () => {
+    it('should convert a string page value to a number', async () => {
+      const { dto, errors } = await transformAndValidate({
+        page: '2',
+      });
+
+      expect(errors).toHaveLength(0);
+      expect(dto.page).toBe(2);
+      expect(typeof dto.page).toBe('number');
+    });
+
+    it('should reject a page value of zero', async () => {
+      const { errors } = await transformAndValidate({
+        page: '0',
+      });
+
+      expect(errors.some((error) => error.property === 'page')).toBe(true);
+    });
+  });
 });
