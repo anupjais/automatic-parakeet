@@ -13,7 +13,7 @@ import { AppModule, ObserveInstrument } from './app.module.js';
 
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor.js';
-
+import { RequestLoggingInterceptor } from './common/interceptors/request-logging.interceptor.js';
 async function bootstrap() {
   const isProduction = process.env.NODE_ENV === 'production';
   const frontendOrigin = process.env.FRONTEND_ORIGIN;
@@ -56,8 +56,8 @@ async function bootstrap() {
     origin: frontendOrigin,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
-    exposedHeaders: [],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Request-ID'],
+    exposedHeaders: ['X-Request-ID'],
     maxAge: 600,
   });
 
@@ -98,11 +98,14 @@ async function bootstrap() {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   // Global response transformation
-  app.useGlobalInterceptors(new TransformResponseInterceptor());
+  app.useGlobalInterceptors(
+    new TransformResponseInterceptor(),
+    new RequestLoggingInterceptor(),
+  );
 
-  const port = process.env.PORT ?? 3000;
+  const port = Number(process.env.PORT ?? 3001);
 
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 }
 
 await bootstrap();
