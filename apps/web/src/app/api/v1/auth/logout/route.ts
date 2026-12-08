@@ -7,9 +7,17 @@ import {
     getFrontendOrigin,
     getRefreshTokenCookieName,
     getRefreshTokenCookieOptions,
+    isTrustedRequestOrigin,
 } from "@/lib/server/auth";
 
 export async function POST(request: Request) {
+    if (!isTrustedRequestOrigin(request)) {
+        return NextResponse.json(
+            { message: "Untrusted request origin" },
+            { status: 403 },
+        );
+    }
+
     const cookieName = getRefreshTokenCookieName();
     const cookieHeader = request.headers.get("cookie") ?? "";
 
