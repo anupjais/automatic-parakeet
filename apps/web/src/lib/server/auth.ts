@@ -11,7 +11,7 @@ export function getApiBaseUrl(): string {
 }
 
 export function getFrontendOrigin(): string {
-    return process.env.FRONTEND_ORIGIN?.trim() || "http://localhost:3001";
+    return process.env.FRONTEND_ORIGIN?.trim() || "http://localhost:3000";
 }
 
 export function getAccessTokenCookieName(): string {
@@ -44,12 +44,25 @@ export function getAccessTokenCookieClearOptions() {
 }
 
 export function getRefreshTokenCookieOptions(maxAge = 7 * 24 * 60 * 60) {
+    const isProduction = process.env.NODE_ENV === "production";
+
     return {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: isProduction,
         sameSite: "strict" as const,
-        path: "/api/v1",
+        path: isProduction ? "/" : "/api/v1",
         maxAge,
+    };
+}
+
+export function getRefreshTokenCookieClearOptions() {
+    const isProduction = process.env.NODE_ENV === "production";
+
+    return {
+        httpOnly: true,
+        secure: isProduction,
+        sameSite: "strict" as const,
+        path: isProduction ? "/" : "/api/v1",
     };
 }
 
@@ -94,4 +107,19 @@ export function extractRefreshCookie(headers: Headers) {
                 ? parsedMaxAge
                 : 7 * 24 * 60 * 60,
     };
+}
+
+export function isTrustedRequestOrigin(request: Request): boolean {
+    const requestOrigin = request.headers.get("origin");
+    const frontendOrigin = getFrontendOrigin();
+
+    if (!requestOrigin || requestOrigin === "null") {
+        return false;
+    }
+
+    try {
+        return new URL(requestOrigin).origin === new URL(frontendOrigin).origin;
+    } catch {
+        return false;
+    }
 }

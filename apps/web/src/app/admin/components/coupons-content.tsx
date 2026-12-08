@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import type {
     AdminCoupon,
     AdminCouponsResponse,
-    CouponType,
     CreateCouponPayload,
     UpdateCouponPayload,
 } from "@/types/admin";
@@ -104,7 +103,7 @@ export function CouponsContent() {
         loadCoupons();
 
         return () => controller.abort();
-    }, [page, limit, search, type, status, reload]);
+    }, [page, limit, search, type, status, reload, router]);
 
     function resetFilters() {
         setSearch("");

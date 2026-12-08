@@ -41,7 +41,7 @@ export const envValidationSchema = Joi.object({
     otherwise: Joi.string().trim().required(),
   }),
 
-  PORT: Joi.number().port().default(3000),
+  PORT: Joi.number().port().default(3001),
 
   DATABASE_URL: Joi.string()
     .uri({ scheme: ['postgres', 'postgresql'] })
@@ -79,7 +79,7 @@ export const envValidationSchema = Joi.object({
       .required(),
     otherwise: Joi.string()
       .uri({ scheme: ['http', 'https'] })
-      .default('http://localhost:3001'),
+      .default('http://localhost:3000'),
   }),
 }).prefs({
   abortEarly: false,

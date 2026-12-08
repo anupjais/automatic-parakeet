@@ -8,6 +8,7 @@ import {
     getFrontendOrigin,
     getRefreshTokenCookieName,
     getRefreshTokenCookieOptions,
+    isTrustedRequestOrigin,
 } from "@/lib/server/auth";
 
 interface RefreshResponse {
@@ -26,6 +27,13 @@ interface RefreshResponse {
 
 export async function POST(request: Request) {
     try {
+        if (!isTrustedRequestOrigin(request)) {
+            return NextResponse.json(
+                { message: "Untrusted request origin" },
+                { status: 403 },
+            );
+        }
+
         const cookieName = getRefreshTokenCookieName();
         const cookieHeader = request.headers.get("cookie") ?? "";
 
@@ -78,10 +86,22 @@ export async function POST(request: Request) {
         const rotatedCookie = extractRefreshCookie(apiResponse.headers);
 
         if (!auth?.accessToken || !auth.user || !rotatedCookie) {
-            return NextResponse.json(
+            const response = NextResponse.json(
                 { message: "Invalid refresh response" },
                 { status: 502 },
             );
+
+            response.cookies.set(getAccessTokenCookieName(), "", {
+                ...getAccessTokenCookieOptions(),
+                maxAge: 0,
+            });
+
+            response.cookies.set(cookieName, "", {
+                ...getRefreshTokenCookieOptions(0),
+                maxAge: 0,
+            });
+
+            return response;
         }
 
         if (auth.user.role !== "ADMIN") {
