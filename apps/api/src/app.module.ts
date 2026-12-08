@@ -1,7 +1,6 @@
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-
-import { Module } from '@nestjs/common';
 import { createObserveModule } from '@nestjs/observe';
 
 import { AppController } from './app.controller.js';
@@ -27,20 +26,25 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+    // Observability — register first
+    ObserveModule.forRoot({
+      enabled: process.env.NODE_ENV === 'production',
+      appKey: process.env.OBSERVE_APP_KEY,
+      appSecret: process.env.OBSERVE_APP_SECRET,
+      serviceId: 'api',
+    }),
+
     AppConfigModule,
+
     ThrottlerModule.forRoot([
       {
         ttl: 60_000,
         limit: process.env.NODE_ENV === 'test' ? 10_000 : 120,
       },
     ]),
+
     DatabaseModule,
     HealthModule,
-    ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY!,
-      appSecret: process.env.OBSERVE_APP_SECRET!,
-      serviceId: 'api',
-    }),
     AuthModule,
     AdminModule,
     CategoriesModule,

@@ -47,9 +47,20 @@ export const envValidationSchema = Joi.object({
     .uri({ scheme: ['postgres', 'postgresql'] })
     .required(),
 
-  OBSERVE_APP_KEY: Joi.string().trim().required(),
+  // Observability credentials
+  OBSERVE_APP_KEY: Joi.when('NODE_ENV', {
+    is: 'production',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
+    then: Joi.string().trim().required(),
+    otherwise: Joi.string().trim().allow('').optional(),
+  }),
 
-  OBSERVE_APP_SECRET: Joi.string().trim().required(),
+  OBSERVE_APP_SECRET: Joi.when('NODE_ENV', {
+    is: 'production',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema property
+    then: Joi.string().trim().required(),
+    otherwise: Joi.string().trim().allow('').optional(),
+  }),
 
   // JWT Authentication
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),

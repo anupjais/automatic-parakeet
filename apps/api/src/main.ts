@@ -100,7 +100,7 @@ async function bootstrap() {
   // Global response transformation
   app.useGlobalInterceptors(new TransformResponseInterceptor());
 
-  const port = process.env.PORT ?? 3000;
+  const port = Number(process.env.PORT ?? 3001);
 
   await app.listen(port);
 }
