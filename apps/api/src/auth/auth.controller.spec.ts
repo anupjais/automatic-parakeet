@@ -274,4 +274,54 @@ describe('AuthController', () => {
       expect.not.objectContaining({ maxAge: expect.any(Number) }),
     );
   });
+
+  it('should return refresh token in mobile login response', async () => {
+    const dto = {
+      email: 'customer@example.com',
+      password: 'TestPassword@123',
+    };
+
+    const expected = {
+      accessToken: 'mobile-access-token',
+      refreshToken: 'mobile-refresh-token',
+      tokenType: 'Bearer',
+      expiresIn: 900,
+      user: { id: 'user-123' },
+    };
+
+    authServiceMock.login.mockResolvedValue(expected);
+
+    await expect(controller.mobileLogin(dto)).resolves.toEqual(expected);
+
+    expect(authServiceMock.login).toHaveBeenCalledWith(dto);
+  });
+
+  it('should return rotated tokens for mobile refresh', async () => {
+    const dto = { refreshToken: 'old-mobile-refresh-token' };
+
+    const expected = {
+      accessToken: 'new-mobile-access-token',
+      refreshToken: 'new-mobile-refresh-token',
+      tokenType: 'Bearer',
+      expiresIn: 900,
+      user: { id: 'user-123' },
+    };
+
+    authServiceMock.refresh.mockResolvedValue(expected);
+
+    await expect(controller.mobileRefresh(dto)).resolves.toEqual(expected);
+
+    expect(authServiceMock.refresh).toHaveBeenCalledWith(dto.refreshToken);
+  });
+
+  it('should revoke mobile refresh token on logout', async () => {
+    const dto = { refreshToken: 'mobile-refresh-token' };
+    const expected = { message: 'Logged out successfully' };
+
+    authServiceMock.logout.mockResolvedValue(expected);
+
+    await expect(controller.mobileLogout(dto)).resolves.toEqual(expected);
+
+    expect(authServiceMock.logout).toHaveBeenCalledWith(dto.refreshToken);
+  });
 });
