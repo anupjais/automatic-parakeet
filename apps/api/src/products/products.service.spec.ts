@@ -93,11 +93,22 @@ describe('ProductsService', () => {
           name: 'Clothing',
           isActive: true,
         },
+        images: [],
+        variants: [],
+        reviews: [{ rating: 5 }, { rating: 4 }],
       };
 
       mockPrismaService.product.findFirst.mockResolvedValue(product);
 
-      await expect(service.findOne(productId)).resolves.toEqual(product);
+      const { reviews: _reviews, ...productData } = product;
+
+      await expect(service.findOne(productId)).resolves.toEqual({
+        ...productData,
+        ratingSummary: {
+          average: 4.5,
+          count: 2,
+        },
+      });
 
       expect(mockPrismaService.product.findFirst).toHaveBeenCalledWith({
         where: {
@@ -110,6 +121,18 @@ describe('ProductsService', () => {
         },
         include: {
           category: true,
+          images: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+          variants: {
+            where: { isActive: true },
+            include: { inventory: true },
+            orderBy: [{ price: 'asc' }, { id: 'asc' }],
+          },
+          reviews: {
+            where: { status: 'APPROVED' },
+            select: { rating: true },
+          },
         },
       });
     });
@@ -126,7 +149,7 @@ describe('ProductsService', () => {
   describe('findBySlug', () => {
     const slug = 'premium-t-shirt';
 
-    it('should return an active product by slug with its category', async () => {
+    it('should return an active product by slug with its details', async () => {
       const product = {
         id: 'product-1',
         name: 'Premium T-Shirt',
@@ -138,11 +161,23 @@ describe('ProductsService', () => {
           name: 'Clothing',
           isActive: true,
         },
+        images: [],
+        variants: [],
+        reviews: [{ rating: 5 }, { rating: 4 }],
       };
 
       mockPrismaService.product.findFirst.mockResolvedValue(product);
 
-      await expect(service.findBySlug(slug)).resolves.toEqual(product);
+      const { reviews: _reviews, ...productData } = product;
+      
+
+      await expect(service.findBySlug(slug)).resolves.toEqual({
+        ...productData,
+        ratingSummary: {
+          average: 4.5,
+          count: 2,
+        },
+      });
 
       expect(mockPrismaService.product.findFirst).toHaveBeenCalledWith({
         where: {
@@ -155,6 +190,18 @@ describe('ProductsService', () => {
         },
         include: {
           category: true,
+          images: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+          variants: {
+            where: { isActive: true },
+            include: { inventory: true },
+            orderBy: [{ price: 'asc' }, { id: 'asc' }],
+          },
+          reviews: {
+            where: { status: 'APPROVED' },
+            select: { rating: true },
+          },
         },
       });
     });
