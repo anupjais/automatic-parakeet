@@ -163,6 +163,7 @@ export class ProductsService {
   }
 
   // Get product by ID
+
   async findOne(id: string) {
     const product = await this.prisma.product.findFirst({
       where: {
@@ -175,6 +176,26 @@ export class ProductsService {
       },
       include: {
         category: true,
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        variants: {
+          where: {
+            isActive: true,
+          },
+          include: {
+            inventory: true,
+          },
+          orderBy: [{ price: 'asc' }, { id: 'asc' }],
+        },
+        reviews: {
+          where: {
+            status: 'APPROVED',
+          },
+          select: {
+            rating: true,
+          },
+        },
       },
     });
 
@@ -182,7 +203,22 @@ export class ProductsService {
       throw new NotFoundException('Product not found');
     }
 
-    return product;
+    const ratings = product.reviews.map((review) => review.rating);
+
+    const averageRating =
+      ratings.length > 0
+        ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length
+        : null;
+
+    const { reviews: _reviews, ...productData } = product;
+
+    return {
+      ...productData,
+      ratingSummary: {
+        average: averageRating,
+        count: ratings.length,
+      },
+    };
   }
 
   // Get product by slug
@@ -198,6 +234,18 @@ export class ProductsService {
       },
       include: {
         category: true,
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        variants: {
+          where: { isActive: true },
+          include: { inventory: true },
+          orderBy: [{ price: 'asc' }, { id: 'asc' }],
+        },
+        reviews: {
+          where: { status: 'APPROVED' },
+          select: { rating: true },
+        },
       },
     });
 
@@ -205,7 +253,22 @@ export class ProductsService {
       throw new NotFoundException('Product not found');
     }
 
-    return product;
+    const ratings = product.reviews.map((review) => review.rating);
+
+    const averageRating =
+      ratings.length > 0
+        ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length
+        : null;
+
+    const { reviews: _reviews, ...productData } = product;
+
+    return {
+      ...productData,
+      ratingSummary: {
+        average: averageRating,
+        count: ratings.length,
+      },
+    };
   }
 
   // Update product
